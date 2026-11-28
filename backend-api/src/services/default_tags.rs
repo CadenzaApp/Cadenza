@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::env;
 use std::time::Duration;
 
-use sea_orm::DatabaseConnection;
+use sea_orm::{DatabaseConnection, prelude::Uuid};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::db::tags::{
@@ -54,6 +54,10 @@ const RATE_LIMIT_BACKOFF: Duration = Duration::from_secs(300);
 /// up, and a generator call is slow enough that the app often does, so run inline the claim
 /// would outlive the attempt and the song would be skipped forever.
 ///
+/// `payer` is the user a read is generating for. They are charged one tag request, against
+/// the admission quota, only when some song actually needs generating, so reading songs that
+/// already have their tags is free. `None` for server work like the backfill.
+///
 /// `song_ids` must hold at most 300 entries, the cap `SongMetadataService` panics past.
 /// The default tag routes go through `routes::songs::check_batch_size` first, which caps
 /// at 200. `POST /social/spotlights` passes at most `social::SPOTLIGHT_QUEUE` (5) song ids.
@@ -62,10 +66,14 @@ pub async fn ensure_default_tags_generated(
     song_meta_service: &SongMetadataService,
     tag_gen_service: &TagGenerationService,
     song_ids: &[String],
+    payer: Option<Uuid>,
 ) -> Result<(), CadenzaError> {
     let ungenerated = get_songs_without_generated_default_tags(db, song_ids).await?;
     if ungenerated.is_empty() {
         return Ok(());
+    }
+    if let Some(user) = payer {
+        crate::admission::charge_tag_request(user)?;
     }
 
     let metadata = song_meta_service.get_songs_metadata(&ungenerated).await?;
@@ -237,7 +245,7 @@ pub async fn backfill_default_tags(
         return Ok(0);
     }
 
-    ensure_default_tags_generated(db, song_meta_service, tag_gen_service, &song_ids).await?;
+    ensure_default_tags_generated(db, song_meta_service, tag_gen_service, &song_ids, None).await?;
     Ok(song_ids.len())
 }
 
