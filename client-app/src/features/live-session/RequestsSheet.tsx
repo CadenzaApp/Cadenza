@@ -8,7 +8,9 @@ import {
     type LiveSession,
 } from "@/lib/routes/live-sessions";
 
-import { AnswerButtons, EntryRow, useRunSessionWrite } from "./session-parts";
+import { AnswerButtons } from "@/components/custom/answer-buttons";
+
+import { EntryRow, useRunSessionWrite } from "./session-parts";
 
 /**
  * A live session's Requests, in a sheet over the player, full width and flush

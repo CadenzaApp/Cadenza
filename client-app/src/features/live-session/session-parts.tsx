@@ -1,4 +1,3 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
 import { useCallback } from "react";
 import { Pressable, View } from "react-native";
@@ -42,49 +41,6 @@ export function useRunSessionWrite() {
             }
         },
         [showToast],
-    );
-}
-
-const ANSWER_SIZE = 36;
-
-/**
- * A red circle with an X and a green circle with a check, for turning
- * something down or letting it through: a join request or a suggestion.
- */
-export function AnswerButtons({
-    rejectLabel,
-    acceptLabel,
-    onReject,
-    onAccept,
-}: {
-    rejectLabel: string;
-    acceptLabel: string;
-    onReject: () => void;
-    onAccept: () => void;
-}) {
-    return (
-        <View className="flex-row gap-3">
-            <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={rejectLabel}
-                hitSlop={6}
-                onPress={onReject}
-                className="items-center justify-center rounded-full bg-destructive active:opacity-70"
-                style={{ width: ANSWER_SIZE, height: ANSWER_SIZE }}
-            >
-                <Ionicons name="close" size={20} color="#ffffff" />
-            </Pressable>
-            <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={acceptLabel}
-                hitSlop={6}
-                onPress={onAccept}
-                className="items-center justify-center rounded-full bg-success active:opacity-70"
-                style={{ width: ANSWER_SIZE, height: ANSWER_SIZE }}
-            >
-                <Ionicons name="checkmark" size={20} color="#ffffff" />
-            </Pressable>
-        </View>
     );
 }
 
