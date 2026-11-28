@@ -1,3 +1,5 @@
+import { useIsFocused } from "expo-router/react-navigation";
+
 import { useAPIData } from "../api-actions";
 import type { Tag } from "@/lib/types";
 
@@ -99,6 +101,23 @@ export function windowParams(window?: AnalyticsWindow) {
 }
 
 /**
+ * `useAPIData`, paused while its screen is not focused. Events and tag edits
+ * invalidate every analytics read, and the tab stays mounted once visited, so
+ * without this a hidden tab would refetch on every play. A read invalidated
+ * while hidden refetches once its screen shows again.
+ */
+function useAnalyticsData<Output>(
+    path: string,
+    params: Record<string, any>,
+    options: Parameters<typeof useAPIData<Output>>[2],
+) {
+    return useAPIData<Output>(path, params, {
+        ...options,
+        paused: !useIsFocused(),
+    });
+}
+
+/**
  * `GET /analytics/summary`. Every count the overview shows, in one request.
  *
  * A user with no events gets zeros and empty lists, not an error. `onSuccess`
@@ -108,7 +127,7 @@ export function useAnalyticsSummary(
     window?: AnalyticsWindow,
     onSuccess?: (summary: AnalyticsSummary) => void,
 ) {
-    const x = useAPIData<AnalyticsSummary>(
+    const x = useAnalyticsData<AnalyticsSummary>(
         "/analytics/summary",
         windowParams(window),
         { keepPreviousData: true, onSuccess, save: true },
@@ -126,7 +145,7 @@ export function useAnalyticsTop(
     window?: AnalyticsWindow,
     limit?: number,
 ) {
-    const x = useAPIData<AnalyticsTopList>(
+    const x = useAnalyticsData<AnalyticsTopList>(
         "/analytics/top",
         {
             dimension,
@@ -166,7 +185,7 @@ export type AnalyticsHeatmap = {
  * land on the wrong squares.
  */
 export function useAnalyticsHeatmap(bucket: string, window?: AnalyticsWindow) {
-    const x = useAPIData<AnalyticsHeatmap>(
+    const x = useAnalyticsData<AnalyticsHeatmap>(
         "/analytics/heatmap",
         { bucket, ...windowParams(window) },
         { save: true },
@@ -199,7 +218,7 @@ export type AnalyticsTagShares = {
  * the user's taps swaps in place rather than emptying between them.
  */
 export function useAnalyticsTagShares(window?: AnalyticsWindow) {
-    const x = useAPIData<AnalyticsTagShares>(
+    const x = useAnalyticsData<AnalyticsTagShares>(
         "/analytics/tag-shares",
         windowParams(window),
         { save: true, keepPreviousData: true },
@@ -213,7 +232,7 @@ export function useAnalyticsTagShares(window?: AnalyticsWindow) {
 
 /** `GET /analytics/top-tags`. The tags the user listens to, over a window. */
 export function useAnalyticsTopTags(window?: AnalyticsWindow, limit?: number) {
-    const x = useAPIData<AnalyticsTopTags>(
+    const x = useAnalyticsData<AnalyticsTopTags>(
         "/analytics/top-tags",
         { ...windowParams(window), ...(limit ? { limit } : {}) },
         { keepPreviousData: true, save: true },

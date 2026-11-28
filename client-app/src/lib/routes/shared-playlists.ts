@@ -1,6 +1,6 @@
 import { useAccount } from "../account";
 import { fetchAPIData, useAPIData, useAPIMutation } from "../api-actions";
-import { useRealtimeTopic } from "../realtime";
+import { useSharedRealtimeTopic } from "../realtime";
 import type { CreateInviteBody, Invite } from "./invites";
 
 export type PlaylistRole = "owner" | "editor" | "viewer";
@@ -111,13 +111,14 @@ export function useProfilePlaylists(userId: string) {
 
 /**
  * One shared playlist, refetched whenever another member changes it, through
- * the realtime socket.
+ * the realtime socket. The screens stacked over it share one subscription.
  */
 export function useSharedPlaylist(id: number | null) {
     const x = useAPIData<SharedPlaylist>(`/shared-playlists/${id}`, undefined, {
         enabled: id !== null,
     });
-    useRealtimeTopic(
+    useSharedRealtimeTopic(
+        `/shared-playlists/${id}`,
         id !== null ? { kind: "shared_playlist", id } : null,
         (event) => {
             // our own writes already refetched; a newer version did not come from us

@@ -1,10 +1,14 @@
 import { useMemo } from "react";
+import { mutate } from "swr";
 
+import { useAccount } from "../account";
 import { useAPIData, useAPIMutation } from "../api-actions";
+import { matchesEndpoint } from "../api-endpoints";
 import {
+    useBatchedRefetch,
     useRealtimeConnected,
-    useRealtimeTopic,
     useRealtimeTopics,
+    useSharedRealtimeTopic,
 } from "../realtime";
 import type { RealtimeTopic } from "../realtime-protocol";
 import { useFriendships } from "./social";
@@ -102,7 +106,9 @@ export function useFriendsListening() {
         () => friends.map((friend) => ({ kind: "user", id: friend.user_id })),
         [friends],
     );
-    useRealtimeTopics(topics, () => void x.mutate());
+    // a burst, like every friend resyncing when the app comes back, is one fetch
+    const refetch = useBatchedRefetch(x.mutate);
+    useRealtimeTopics(topics, refetch);
     return {
         friendsListening: x.data?.listening,
         friendsListeningLoading: x.isLoading,
@@ -113,9 +119,15 @@ export function useFriendsListening() {
 /**
  * One user's now playing and recent plays, each as their settings allow.
  * Refetches on their changes through the realtime socket, and every 10 s only
- * while the socket is down.
+ * while the socket is down. The signed-in user's own row skips the echo of
+ * each of this phone's own now playing writes, which `useNowPlayingWrites`
+ * patches in from what it sent, and still refetches on one from another
+ * device. It skips `presence` too: while this phone is up the user is online,
+ * so another device coming or going changes nothing in the row.
  */
 export function useUserListening(userId: string | null) {
+    const { account } = useAccount();
+    const own = userId !== null && userId === account?.id;
     const connected = useRealtimeConnected();
     const x = useAPIData<UserListening>(
         `/listening/users/${userId}`,
@@ -125,9 +137,21 @@ export function useUserListening(userId: string | null) {
             refreshInterval: connected ? 0 : LISTENING_REFRESH_MS,
         },
     );
-    useRealtimeTopic(
+    useSharedRealtimeTopic(
+        `/listening/users/${userId}`,
         userId ? { kind: "user", id: userId } : null,
-        () => void x.mutate(),
+        (event) => {
+            if (own) {
+                if (event.kind === "presence") return;
+                if (event.kind === "now_playing" && pendingEchoes > 0) {
+                    pendingEchoes -= 1;
+                    return;
+                }
+                // a resync refetches, so a count left by a lost echo goes
+                if (event.kind === "resync") pendingEchoes = 0;
+            }
+            void x.mutate();
+        },
     );
     return {
         userListening: x.data,
@@ -137,10 +161,21 @@ export function useUserListening(userId: string | null) {
 }
 
 /**
- * Writes and clears the signed-in user's now playing state. Nothing reads
- * the user's own row back, so neither invalidates a read.
+ * This phone's now playing writes whose `now_playing` event has not come back
+ * yet. Each write publishes exactly one, so an event while this is 0 came from
+ * another device.
+ */
+let pendingEchoes = 0;
+
+/**
+ * Writes and clears the signed-in user's now playing state. Neither refetches:
+ * the user's own cached row is patched from what was sent, the way the backend
+ * would answer it (a paused song shows as nothing playing), and its echo on
+ * the user's topic is skipped.
  */
 export function useNowPlayingWrites() {
+    const { account } = useAccount();
+    const accountId = account?.id;
     const put = useAPIMutation<NowPlayingUpdate, null>(
         "PUT",
         "/listening/now-playing",
@@ -153,5 +188,56 @@ export function useNowPlayingWrites() {
         [],
         { invalidation: "none" },
     );
-    return { putNowPlaying: put.trigger, clearNowPlaying: clear.trigger };
+    return useMemo(() => {
+        /**
+         * Sends a write, expecting its echo, then patches the own row. Counted
+         * before it is sent, since the event can land before the response; a
+         * failed write publishes nothing, so its count is dropped.
+         */
+        async function send(
+            write: () => Promise<null>,
+            next: (current: NowPlaying | null) => NowPlaying | null,
+        ) {
+            pendingEchoes += 1;
+            try {
+                await write();
+            } catch (error) {
+                pendingEchoes = Math.max(0, pendingEchoes - 1);
+                throw error;
+            }
+            if (!accountId) return null;
+            await mutate(
+                (key) =>
+                    matchesEndpoint(key, {
+                        path: `/listening/users/${accountId}`,
+                    }),
+                (row?: UserListening) =>
+                    row ? { ...row, now_playing: next(row.now_playing) } : row,
+                { revalidate: false },
+            );
+            return null;
+        }
+        return {
+            putNowPlaying: (update: NowPlayingUpdate) =>
+                send(
+                    () => put.trigger(update),
+                    (current) =>
+                        update.is_playing
+                            ? {
+                                  ...update,
+                                  as_of: new Date().toISOString(),
+                                  live_session_id:
+                                      current?.live_session_id ?? null,
+                              }
+                            : null,
+                ),
+            clearNowPlaying: () =>
+                send(
+                    () => clear.trigger(),
+                    () => null,
+                ),
+        };
+        // the triggers are stable; the hooks' other fields are not
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [accountId, put.trigger, clear.trigger]);
 }

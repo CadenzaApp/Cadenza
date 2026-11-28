@@ -6,8 +6,9 @@ import { createHiddenSpotlightStore } from "../spotlight-data";
 import useSWRInfinite from "swr/infinite";
 
 import { useAccount } from "../account";
+import { useAppleMusic } from "../apple-music-auth";
 import { fetchAPIData, useAPIData, useAPIMutation } from "../api-actions";
-import { useRealtimeTopics } from "../realtime";
+import { useBatchedRefetch, useSharedRealtimeTopics } from "../realtime";
 import type { RealtimeTopic } from "../realtime-protocol";
 import {
     applyCommentContent,
@@ -243,11 +244,14 @@ export function useFriendsFeed(enabled: boolean) {
  * row's `view_order`.
  *
  * A fresh page with `not_enough_spotlights` asks MusicKit for recommendations
- * and posts up to five. This page stays as it is. Those spotlights can appear
+ * and posts up to five, once Apple Music is connected (not in preview mode). This page stays as it is. Those spotlights can appear
  * on a later page.
  */
 export function useFeed() {
     const { account } = useAccount();
+    // recommendations are the user's own, so they need a connected Apple
+    // Music account; in preview mode the refill waits for one
+    const { isConnected: appleMusicConnected } = useAppleMusic();
     const postSpotlights = useAPIMutation<
         { spotlights: MusicRecommendation[] },
         SpotlightResponse
@@ -289,7 +293,7 @@ export function useFeed() {
 
     useEffect(() => {
         const pages = fresh.data;
-        if (!pages) return;
+        if (!pages || !appleMusicConnected) return;
         const todo = pages.filter(
             (page) =>
                 page.not_enough_spotlights === true &&
@@ -323,7 +327,7 @@ export function useFeed() {
         return () => {
             cancelled = true;
         };
-    }, [fresh.data]);
+    }, [fresh.data, appleMusicConnected]);
 
     const lastFresh = fresh.data?.at(-1);
     const freshExhausted =
@@ -1175,8 +1179,9 @@ export function useFriendshipsWithPresence() {
         () => friends.map((friend) => ({ kind: "user", id: friend.user_id })),
         [friends],
     );
-    useRealtimeTopics(topics, (event) => {
-        if (event.kind === "presence") void reloadFriendships();
+    const reload = useBatchedRefetch(reloadFriendships);
+    useSharedRealtimeTopics("/social/friends", topics, (event) => {
+        if (event.kind === "presence") reload();
     });
     return friendships;
 }

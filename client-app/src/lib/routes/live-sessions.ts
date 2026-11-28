@@ -4,7 +4,11 @@ import { mutate } from "swr";
 import { useAccount } from "../account";
 import { invalidateAPIData, useAPIData, useAPIMutation } from "../api-actions";
 import { matchesEndpoint } from "../api-endpoints";
-import { serverNow, useRealtimeTopic } from "../realtime";
+import {
+    isRealtimeConnected,
+    serverNow,
+    useSharedRealtimeTopic,
+} from "../realtime";
 import {
     holdSessionModes,
     pendingSessionModes,
@@ -175,19 +179,37 @@ export const SESSION_ROLE_LABELS: Record<SessionRole, string> = {
 };
 
 /**
+ * For `onFresh` on a read that skips refetching on mount: refetches its cached
+ * value, which may have missed events while nothing was subscribed.
+ */
+function refetchCached(x: { data?: unknown; mutate: () => unknown }) {
+    return () => {
+        if (x.data !== undefined) void x.mutate();
+    };
+}
+
+/**
  * The open session the caller hosts or is in, or null. Refetches when the
- * caller's own topic says their session changed, like a host letting them in.
+ * caller's own topic says their session changed, like a host letting them in,
+ * or on a resync. Another component mounting it reuses the cached answer
+ * rather than asking again; the socket keeps it fresh.
  */
 export function useMyLiveSession() {
     const { account } = useAccount();
     const x = useAPIData<{ session_id: string | null }>(
         "/live-sessions/current",
+        undefined,
+        { revalidateIfStale: false },
     );
-    useRealtimeTopic(
+    useSharedRealtimeTopic(
+        "/live-sessions/current",
         account ? { kind: "user", id: account.id } : null,
         (event) => {
-            if (event.kind === "live_session") void x.mutate();
+            if (event.kind === "live_session" || event.kind === "resync") {
+                void x.mutate();
+            }
         },
+        refetchCached(x),
     );
     return {
         mySessionId: x.data?.session_id ?? null,
@@ -252,40 +274,52 @@ export function isSessionGone(error: unknown) {
 }
 
 /**
+ * Sessions already found over or gone, so `/live-sessions/current` refetches
+ * once for each, not once per component reading it. Ids are never reused.
+ */
+const goneSessions = new Set<string>();
+
+/**
  * One session's snapshot, refetched whenever it changes through the realtime
  * socket. A 410 `SessionEnded` comes back as the error, and then the snapshot
  * is undefined: SWR would keep the last one, and a member would go on seeing
- * the session as live. An end also refetches `/live-sessions/current`, since
- * only the host's own write invalidates it. A shuffle or repeat the caller
+ * the session as live. An `ended` event refetches it into that error, which
+ * refetches `/live-sessions/current` once. Like `useMyLiveSession`, a new
+ * mount reuses the cached snapshot. A shuffle or repeat the caller
  * just set shows over the snapshot until the server answers.
  */
 export function useLiveSession(id: string | null) {
     const x = useAPIData<LiveSession>(`/live-sessions/${id}`, undefined, {
         enabled: id !== null,
+        revalidateIfStale: false,
     });
-    useRealtimeTopic(id ? { kind: "live_session", id } : null, (event) => {
-        if (event.kind === "ended") {
-            void invalidateAPIData([{ path: "/live-sessions/current" }]);
-        }
-        if (event.kind === "playback" && event.data) {
-            void applyPlaybackChange(
-                id!,
-                event.version,
-                event.data as LiveSessionPlayback,
-            );
-            return;
-        }
-        // chat is not in the snapshot and its version is the message id, not
-        // the session's; useSessionChatFeed takes it
-        if (event.kind === "chat") return;
-        if (event.kind === "resync" || event.version !== x.data?.version) {
-            void x.mutate();
-        }
-    });
+    useSharedRealtimeTopic(
+        `/live-sessions/${id}`,
+        id ? { kind: "live_session", id } : null,
+        (event) => {
+            if (event.kind === "playback" && event.data) {
+                void applyPlaybackChange(
+                    id!,
+                    event.version,
+                    event.data as LiveSessionPlayback,
+                );
+                return;
+            }
+            // chat is not in the snapshot and its version is the message id, not
+            // the session's; useSessionChatFeed takes it
+            if (event.kind === "chat") return;
+            if (event.kind === "resync" || event.version !== x.data?.version) {
+                void x.mutate();
+            }
+        },
+        refetchCached(x),
+    );
     const gone = isSessionGone(x.error);
     useEffect(() => {
-        if (gone) void invalidateAPIData([{ path: "/live-sessions/current" }]);
-    }, [gone]);
+        if (!gone || !id || goneSessions.has(id)) return;
+        goneSessions.add(id);
+        void invalidateAPIData([{ path: "/live-sessions/current" }]);
+    }, [gone, id]);
     const pending = useSyncExternalStore(subscribeSessionModes, () =>
         id ? pendingSessionModes(id) : undefined,
     );
@@ -399,7 +433,8 @@ export function useJoinListening() {
  * Every write to one session. Each shows at once: the cached snapshot takes
  * the change before the server answers (`session-optimistic.ts`), so the
  * screen and the phone's queue move as they do outside a session. The
- * snapshot is refetched after, and the socket tells everyone else. A change
+ * socket tells everyone, this phone included, which refetches the snapshot;
+ * with the socket down the write refetches it itself. A change
  * that moved only playback is applied from the response instead. A failed
  * write refetches, which puts things back.
  */
@@ -407,6 +442,12 @@ export function useLiveSessionWrites(id: string) {
     const base = `/live-sessions/${id}`;
     const touched = [{ path: base }];
     const touchedAndCurrent = [...touched, { path: "/live-sessions/current" }];
+    // a write that returns a version was published on the session topic, and
+    // useLiveSession refetches on that event, so with the socket up a refetch
+    // here would be a second one. without a version (nothing changed, so an
+    // optimistic guess may need undoing) or a socket, it refetches as before
+    const echoed = (_: unknown, result: SessionVersion | null) =>
+        result?.version != null && isRealtimeConnected() ? [] : touched;
 
     /** Applies `update` to the cached snapshot, then sends `write`. */
     async function optimistic<T>(
@@ -460,16 +501,16 @@ export function useLiveSessionWrites(id: string) {
     const addSongs = useAPIMutation<
         { songs: QueueSongBody[]; position?: number; play_now?: boolean },
         SessionVersion
-    >("POST", `${base}/queue`, touched);
+    >("POST", `${base}/queue`, echoed);
     const entryAction = useAPIMutation<
         | { entry_id: number; action: "move"; position: number }
         | { entry_id: number; action: "approve" | "reject" },
         SessionVersion
-    >("PATCH", ({ entry_id }) => `${base}/queue/${entry_id}`, touched);
+    >("PATCH", ({ entry_id }) => `${base}/queue/${entry_id}`, echoed);
     const removeEntry = useAPIMutation<{ entry_id: number }, SessionVersion>(
         "DELETE",
         ({ entry_id }) => `${base}/queue/${entry_id}`,
-        touched,
+        echoed,
     );
 
     const update = useAPIMutation<
@@ -482,15 +523,15 @@ export function useLiveSessionWrites(id: string) {
             approve_joins?: boolean;
         },
         SessionVersion
-    >("PATCH", base, touched);
+    >("PATCH", base, echoed);
     const setRole = useAPIMutation<
         { user_id: string; role: SessionRole },
         SessionVersion
-    >("PATCH", ({ user_id }) => `${base}/members/${user_id}`, touched);
+    >("PATCH", ({ user_id }) => `${base}/members/${user_id}`, echoed);
     const answerJoin = useAPIMutation<
         { user_id: string; accept: boolean },
         SessionVersion
-    >("POST", ({ user_id }) => `${base}/join-requests/${user_id}`, touched);
+    >("POST", ({ user_id }) => `${base}/join-requests/${user_id}`, echoed);
     const host = useAPIMutation<{ user_id: string }, SessionVersion>(
         "POST",
         `${base}/host`,
@@ -499,12 +540,12 @@ export function useLiveSessionWrites(id: string) {
     const kick = useAPIMutation<{ user_id: string }, SessionVersion>(
         "DELETE",
         ({ user_id }) => `${base}/members/${user_id}`,
-        touched,
+        echoed,
     );
     const listenMode = useAPIMutation<
         { listen_mode: ListenMode },
         SessionVersion
-    >("PATCH", `${base}/me`, touched);
+    >("PATCH", `${base}/me`, echoed);
     const leave = useAPIMutation<void, SessionVersion>(
         "POST",
         `${base}/leave`,

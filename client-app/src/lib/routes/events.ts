@@ -1,6 +1,7 @@
 import { ACTIVITY_TAG_READS } from "./activity-tag-reads";
 import { ANALYTICS_READS } from "./analytics-reads";
 
+import { useAccount } from "../account";
 import { useAPIMutation } from "../api-actions";
 import type { QueuedEvent } from "../event-queue";
 
@@ -23,7 +24,8 @@ export type RecordEventsResponse = {
  * caller never has to decide whether a failed request got through.
  *
  * Only a batch holding a `play_counted` invalidates the metadata tag reads,
- * because that is the only event that moves Total Plays. It and a favorite are
+ * because that is the only event that moves Total Plays, and the user's own
+ * listening row, whose recent plays it adds to. It and a favorite are
  * the events that move an activity tag (My Plays, First Played, Last Played,
  * Favorited), so either invalidates the activity tag reads and the query
  * results. Every event
@@ -31,6 +33,8 @@ export type RecordEventsResponse = {
  * the activity tags for the whole visible library once per seek.
  */
 export function useRecordEvents() {
+    const { account } = useAccount();
+    const accountId = account?.id;
     const x = useAPIMutation<RecordEventsPayload, RecordEventsResponse>(
         "POST",
         "/events",
@@ -51,6 +55,10 @@ export function useRecordEvents() {
                 ...ACTIVITY_TAG_READS,
                 // Total Plays moves in the same transaction as My Plays
                 ...(played ? [{ path: "/songs/metadata-tags" }] : []),
+                // the user's own recent plays, which nothing else refetches
+                ...(played && accountId
+                    ? [{ path: `/listening/users/${accountId}` }]
+                    : []),
                 { path: "/queries/results" },
             ];
         },
