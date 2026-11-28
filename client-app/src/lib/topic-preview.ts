@@ -7,12 +7,17 @@ import {
 import { useSyncExternalStore } from "react";
 import { MusicKit, Playback } from "@apple-musickit";
 import { readAppleMusic } from "./apple-music-read";
+import { beginAudioDetour } from "./audio-detour";
 import { logHandledError } from "./log";
 
 /**
  * One Apple Music preview clip playing from a social topic card. Pausing the
  * shared player is this module's job: the compact player stays on the song
  * that was playing, and that song resumes when the clip ends or is stopped.
+ *
+ * The clip is an audio detour (`audio-detour.ts`) from start to stop, so a
+ * live session playing on this phone holds still meanwhile, then picks up
+ * where everyone else is instead of resuming here.
  */
 
 export type TopicPreviewState = {
@@ -35,6 +40,8 @@ let state: TopicPreviewState = IDLE;
 const listeners = new Set<() => void>();
 let player: AudioPlayer | null = null;
 let resumeMusicKit = false;
+/** Ends the detour this clip opened, while one is open. */
+let endDetour: (() => boolean) | null = null;
 let generation = 0;
 let audioModeReady = false;
 
@@ -63,6 +70,7 @@ function getPlayer(): AudioPlayer | null {
 }
 
 async function pauseMusicKitForPreview() {
+    endDetour ??= beginAudioDetour();
     if (resumeMusicKit || !Playback.isAvailable() || !Playback.isPlaying()) {
         return;
     }
@@ -113,7 +121,10 @@ async function stopPreview({ resume }: { resume: boolean }) {
     const current = getPlayer();
     current?.pause();
     void current?.seekTo(0);
-    const shouldResume = resume && resumeMusicKit;
+    const restored = endDetour?.() ?? false;
+    endDetour = null;
+    // a live session on this phone resyncs on its own, to where it is now
+    const shouldResume = resume && resumeMusicKit && !restored;
     resumeMusicKit = false;
     setState(IDLE);
     if (shouldResume && Playback.isAvailable()) {

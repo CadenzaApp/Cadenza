@@ -434,7 +434,8 @@ transaction, so the database tests can run them inside one that rolls back.
   older `command_seq` is ignored. A report off the projection by over 3 s is a seek on the phone
   and bumps the version so members follow.
 - A played entry keeps `played_at` (`sql/live_session_modes.sql`), which `previous` walks back
-  through. `shuffle` reorders the upcoming songs when turned on. On `repeat_mode` `all`, once the
+  through and repeat all puts back in order. It is the statement's time, not the transaction's,
+  so a write that waited on the session lock still marks after the one that held it. `shuffle` reorders the upcoming songs when turned on. On `repeat_mode` `all`, once the
   current song is the last queued one, `refill_for_repeat` puts the played songs back after it;
   `one` loops the current song in the projection.
 - A post can attach a shared playlist (`posts.shared_playlist_id`,
