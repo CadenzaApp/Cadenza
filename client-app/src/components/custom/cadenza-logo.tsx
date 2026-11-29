@@ -51,13 +51,18 @@ export function CadenzaLogo({
         >
             {blur > 0 ? (
                 <Defs>
+                    {/* The region is a fraction of the note's own box, not
+                        userSpaceOnUse: Android reads user space x and y as
+                        points, ignoring the viewBox scale, and crops the
+                        blur's top and left. Half the box on every side
+                        covers the whole viewBox; the viewBox still clips. */}
                     <Filter
                         id={filterId}
-                        filterUnits="userSpaceOnUse"
-                        x={FRAME.origin - pad}
-                        y={FRAME.origin - pad}
-                        width={FRAME.side + pad * 2}
-                        height={FRAME.side + pad * 2}
+                        filterUnits="objectBoundingBox"
+                        x="-50%"
+                        y="-50%"
+                        width="200%"
+                        height="200%"
                     >
                         <FeGaussianBlur stdDeviation={blur} />
                     </Filter>
