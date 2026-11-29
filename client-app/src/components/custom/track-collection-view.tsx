@@ -489,7 +489,6 @@ export function TrackCollectionView({
                             key={index}
                             fullBleed
                             fullBleedHorizontalPadding={18}
-                            still
                         />
                     ))}
                 </View>
