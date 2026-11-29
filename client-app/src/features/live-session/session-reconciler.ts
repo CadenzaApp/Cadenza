@@ -138,6 +138,23 @@ export function hostQueueIds<T extends { song_id: string }>(
         : [playingSongId, ...session.map((entry) => entry.song_id)];
 }
 
+/**
+ * Whether the snapshot at `version` only echoes one of the host's own
+ * reports, so its phone is already there and it can be skipped. `own` holds
+ * the versions of reports that moved playback alone. One that moved the phone
+ * to another song can change the queue too, like repeat all putting the
+ * played songs back once the last one starts, and the phone needs those
+ * before its queue runs out. Only the very next version counts: a snapshot
+ * fetched at our version also holds whatever landed before it.
+ */
+export function echoesOwnReport(
+    version: number,
+    appliedVersion: number | null,
+    own: readonly number[],
+): boolean {
+    return own.includes(version) && appliedVersion === version - 1;
+}
+
 /** Applies `ops` to a plain list, the same way the native queue will. */
 export function applyOps(local: LocalQueue, ops: readonly QueueOp[]): string[] {
     const items = [...local.songIds];

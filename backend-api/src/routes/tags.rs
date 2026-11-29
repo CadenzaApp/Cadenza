@@ -216,10 +216,11 @@ struct TagSuggestionQueryParams {
 }
 
 async fn suggest_tags_handler(
-    _: Claims<SupabaseClaims>, // must have credentials to use this route
+    Claims { claims, .. }: Claims<SupabaseClaims>,
     State(tag_gen_service): State<TagGenerationService>,
     Query(payload): Query<TagSuggestionQueryParams>,
 ) -> Result<Json<Vec<TagSpecs>>, CadenzaError> {
+    crate::admission::charge_tag_request(claims.user_id)?;
     let mut suggested_tags = tag_gen_service
         .generate_tags(&[payload.song_desc], Some(payload.requested_tag_count))
         .await?;

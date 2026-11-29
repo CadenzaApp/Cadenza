@@ -1,5 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import useSWR, { mutate, unstable_serialize, useSWRConfig } from "swr";
+import { useEffect, useMemo, useRef, useState } from "react";
+import useSWR, {
+    mutate,
+    unstable_serialize,
+    useSWRConfig,
+    type Key,
+} from "swr";
 import useSWRMutation from "swr/mutation";
 import { useAccount } from "./account";
 import { loadSavedRead, saveRead } from "./saved-reads-store";
@@ -7,6 +12,7 @@ import { BACKEND_URL } from "./backend";
 import { getAccessToken } from "./supabase";
 import { matchesEndpoint, type APIDataEndpoint } from "./api-endpoints";
 import { logAPIFailure } from "./api-log";
+import { backoffDelay, type RetryPolicy } from "./retry";
 
 type BatchedReadCacheEntry = {
     accountId: string;
@@ -115,13 +121,39 @@ async function sendAPIRequest<Output>(
     }
 
     if (!resp.ok) {
-        // the backend's body names the error but not the status
+        // the backend's body names the error but not the status, and a
+        // RateLimited body leaves its wait to the Retry-After header
+        const retryAfter = Number(resp.headers.get("Retry-After"));
         throw data && typeof data === "object"
-            ? { status: resp.status, ...data }
+            ? {
+                  status: resp.status,
+                  ...(retryAfter > 0 ? { retry_after_secs: retryAfter } : {}),
+                  ...data,
+              }
             : data;
     }
 
     return data as Output;
+}
+
+/** Reads mounted with `paused`, by serialized key, with how many mounts hold each. */
+const pausedReads = new Map<string, number>();
+/** Paused reads an invalidation skipped, refetched once they unpause. */
+const heldReads = new Set<string>();
+
+/** Marks `key` paused until the returned release. */
+function pauseRead(key: string): () => void {
+    pausedReads.set(key, (pausedReads.get(key) ?? 0) + 1);
+    return () => {
+        const count = (pausedReads.get(key) ?? 1) - 1;
+        if (count > 0) {
+            pausedReads.set(key, count);
+            return;
+        }
+        // a held refetch stays held: this runs on unpause too, right before
+        // the read takes it
+        pausedReads.delete(key);
+    };
 }
 
 /** Revalidates every cached `api-data` read that matches one of the endpoints */
@@ -140,9 +172,17 @@ export function invalidateAPIData(endpoints: APIDataEndpoint[]) {
             batchedReadCache.delete(key);
         }
     }
-    return mutate((key: unknown) =>
-        endpoints.some((endpoint) => matchesEndpoint(key, endpoint)),
-    );
+    return mutate((key: unknown) => {
+        const hit = endpoints.some((endpoint) =>
+            matchesEndpoint(key, endpoint),
+        );
+        // SWR skips a paused read's refetch, so remember to run it on unpause
+        if (hit && pausedReads.size > 0) {
+            const serialized = unstable_serialize(key as Key);
+            if (pausedReads.has(serialized)) heldReads.add(serialized);
+        }
+        return hit;
+    });
 }
 
 /** When triggered, invalidates `useAPIData`s using the given endpoints */
@@ -150,7 +190,7 @@ export function useAPIMutation<RequestBody, Response>(
     method: string,
     path: string | ((body: RequestBody) => string),
     invalidatedEndpoints:
-        | ((body: RequestBody) => APIDataEndpoint[])
+        | ((body: RequestBody, response: Response) => APIDataEndpoint[])
         | APIDataEndpoint[] = [],
     options?: {
         /**
@@ -185,7 +225,7 @@ export function useAPIMutation<RequestBody, Response>(
                 const invalidation = invalidateAPIData(
                     Array.isArray(invalidatedEndpoints)
                         ? invalidatedEndpoints
-                        : invalidatedEndpoints(body),
+                        : invalidatedEndpoints(body, data),
                 );
                 if (invalidationMode === "await") {
                     await invalidation;
@@ -240,6 +280,18 @@ export function useAPIData<Output>(
         save?: boolean;
         /** Refetch this often while mounted, in ms. For reads that go stale on their own. */
         refreshInterval?: number;
+        /**
+         * Default true: a new mount refetches a cached read. False for a read
+         * the realtime socket already keeps fresh, which would otherwise
+         * refetch each time another component showing it mounts.
+         */
+        revalidateIfStale?: boolean;
+        /**
+         * While true, the read does not refetch, an invalidation included.
+         * One that came in meanwhile refetches once it turns false. For a
+         * read on a screen that stays mounted while hidden, like a tab.
+         */
+        paused?: boolean;
     },
 ) {
     // reads the SWR cache during render below. The React Compiler would cache
@@ -257,16 +309,21 @@ export function useAPIData<Output>(
     const key = enabled
         ? { keyType: "api-data", path, params, accountId: account?.id }
         : null;
-    const save = Boolean(options?.save);
-    const savedKey = save && key ? unstable_serialize(key) : null;
+    const serializedKey = key ? unstable_serialize(key) : null;
+    const savedKey = options?.save ? serializedKey : null;
     const saved = useSavedRead<Output>(savedKey);
+
+    const paused = options?.paused ?? false;
+    const pausedRef = useRef(paused);
 
     const swr = useSWR(
         key,
         () => apiRequest<Output>(BACKEND_URL + path + queryParamsToStr(params)),
         {
+            isPaused: () => pausedRef.current,
             keepPreviousData: options?.keepPreviousData,
             refreshInterval: options?.refreshInterval,
+            revalidateIfStale: options?.revalidateIfStale ?? true,
             // SWR merges config with a spread, so an explicit undefined would
             // replace its default no-op and every fetch would throw calling it
             ...(options?.onSuccess
@@ -274,6 +331,21 @@ export function useAPIData<Output>(
                 : {}),
         },
     );
+
+    // registers a paused read, and refetches it on unpause if an invalidation
+    // was held. a mount that starts unpaused fetches through SWR on its own
+    const swrMutate = swr.mutate;
+    useEffect(() => {
+        const unpaused = pausedRef.current && !paused;
+        pausedRef.current = paused;
+        if (!serializedKey) return;
+        if (paused) return pauseRead(serializedKey);
+        if (unpaused && (heldReads.delete(serializedKey) || !swr.data)) {
+            void swrMutate();
+        }
+        // swr.data is read only on unpause, not a reason to rerun
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [paused, serializedKey, swrMutate]);
 
     // this key's own value, from a fetch or a mutate. saved whenever it
     // changes, so a mutate without a refetch still reaches the device
@@ -430,6 +502,11 @@ export function useAPIPostSnapshot<Body, Output>(
  * string. The list is split into batches that run in parallel and are merged
  * back together, but the whole read is one `api-data` key, so `useAPIMutation`
  * invalidates it like any other read.
+ *
+ * A batch that fails leaves the rest shown, and is asked for again after the
+ * wait the server gave (`Retry-After`), else `BATCH_RETRY_MS`. Only when every
+ * new batch fails is the read an error, and SWR's own retry also waits that
+ * long for a rate limit.
  */
 export function useAPIPostDataBatched<Item, Body, Output>(
     path: string,
@@ -445,25 +522,72 @@ export function useAPIPostDataBatched<Item, Body, Output>(
     },
 ) {
     const { account } = useAccount();
+    // reads in a row that left a batch out, so a batch that keeps failing
+    // is asked for less and less often
+    const partialFailures = useRef(0);
 
-    return useSWR(
+    const swr = useSWR(
         account && items.length > 0
             ? { keyType: "api-data", path, items, accountId: account.id }
             : null,
-        async () =>
-            merge(
-                await batchedResponses<Item, Body, Output>(
-                    account!.id,
-                    path,
-                    items,
-                    batchSize,
-                    toBody,
-                ),
-            ),
-        // the id list grows as a screen pages in, so hold the last result
-        // rather than flashing empty on every new page
-        { keepPreviousData: true },
+        async () => {
+            const { responses, failures } = await batchedResponses<
+                Item,
+                Body,
+                Output
+            >(account!.id, path, items, batchSize, toBody);
+            if (responses.length === 0 && failures.length > 0) {
+                throw failures[0];
+            }
+            const attempt = partialFailures.current;
+            partialFailures.current = failures.length > 0 ? attempt + 1 : 0;
+            return {
+                merged: merge(responses),
+                retryMs:
+                    failures.length > 0 ? retryWaitMs(failures, attempt) : 0,
+            };
+        },
+        {
+            // the id list grows as a screen pages in, so hold the last result
+            // rather than flashing empty on every new page
+            keepPreviousData: true,
+            // asks again for only the batches that failed, since the ones
+            // that landed are cached
+            refreshInterval: (latest) => latest?.retryMs ?? 0,
+            onErrorRetry: (error, _key, config, revalidate, opts) => {
+                const max = config.errorRetryCount;
+                if (max !== undefined && opts.retryCount > max) return;
+                const wait = retryWaitMs([error], opts.retryCount);
+                setTimeout(() => void revalidate(opts), wait);
+            },
+        },
     );
+    return { ...swr, data: swr.data?.merged };
+}
+
+/** Backoff for a batched read's failed batches. `retries` is unused: SWR counts. */
+const BATCH_RETRY: RetryPolicy = {
+    retries: 0,
+    baseDelayMs: 5_000,
+    maxDelayMs: 80_000,
+};
+
+/**
+ * How long to wait before asking again after `errors`: the longest wait a
+ * rate limited response asked for, else backoff for retry number `attempt`.
+ */
+function retryWaitMs(errors: unknown[], attempt: number): number {
+    const asked = errors.map(retryAfterMs).filter((ms) => ms !== null);
+    return asked.length > 0
+        ? Math.max(...asked)
+        : backoffDelay(attempt, BATCH_RETRY);
+}
+
+/** The wait a rate limited response asked for, in ms, or null when it gave none. */
+export function retryAfterMs(error: unknown): number | null {
+    const secs = (error as { retry_after_secs?: unknown } | null)
+        ?.retry_after_secs;
+    return typeof secs === "number" && secs > 0 ? secs * 1000 : null;
 }
 
 /**
@@ -480,17 +604,16 @@ export async function warmAPIDataBatched<Item, Body>(
     toBody: (batch: Item[]) => Body,
 ): Promise<void> {
     if (items.length === 0) return;
-    try {
-        await batchedResponses(accountId, path, items, batchSize, toBody);
-    } catch {
-        // the read that needs these asks again
-    }
+    // a failure is dropped: the read that needs these asks again
+    await batchedResponses(accountId, path, items, batchSize, toBody);
 }
 
 /**
  * The responses for `items`: from any cached batch already holding an item,
  * and from new batches of the rest. The responses must be per-item maps, since
- * a reused batch can hold items this caller does not.
+ * a reused batch can hold items this caller does not. A batch that failed is
+ * left out of `responses` and its error put in `failures`, so one rate limited
+ * batch does not cost the caller the others.
  */
 async function batchedResponses<Item, Body, Output>(
     accountId: string,
@@ -498,7 +621,7 @@ async function batchedResponses<Item, Body, Output>(
     items: readonly Item[],
     batchSize: number,
     toBody: (batch: Item[]) => Body,
-): Promise<Output[]> {
+): Promise<{ responses: Output[]; failures: unknown[] }> {
     // batches that already hold some of these items answer for them,
     // the latest one for an item that more than one holds
     const holder = new Map<unknown, BatchedReadCacheEntry>();
@@ -519,7 +642,7 @@ async function batchedResponses<Item, Body, Output>(
         reused.has(entry),
     );
 
-    return Promise.all([
+    const settled = await Promise.allSettled([
         ...reusedInOrder.map((entry) => entry.response as Promise<Output>),
         ...chunk(missing, batchSize).map((batch) => {
             const cacheKey = JSON.stringify([accountId, path, batch]);
@@ -547,6 +670,13 @@ async function batchedResponses<Item, Body, Output>(
             return response;
         }),
     ]);
+    const responses: Output[] = [];
+    const failures: unknown[] = [];
+    for (const result of settled) {
+        if (result.status === "fulfilled") responses.push(result.value);
+        else failures.push(result.reason);
+    }
+    return { responses, failures };
 }
 
 function chunk<T>(values: readonly T[], size: number): T[][] {

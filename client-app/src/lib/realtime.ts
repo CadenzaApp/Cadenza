@@ -1,4 +1,11 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import {
+    useCallback,
+    useEffect,
+    useId,
+    useMemo,
+    useRef,
+    useSyncExternalStore,
+} from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
 import { BACKEND_URL } from "./backend";
@@ -304,6 +311,11 @@ export function useRealtimeInBackground(enabled: boolean) {
     }, [enabled]);
 }
 
+/** Whether the realtime socket is up right now. Not reactive; see `useRealtimeConnected`. */
+export function isRealtimeConnected(): boolean {
+    return client.isConnected();
+}
+
 /** Drops the socket, for an account change. */
 export function resetRealtime() {
     client.reset();
@@ -321,6 +333,42 @@ export function useRealtimeConnected(): boolean {
     );
 }
 
+/** Handlers mounted per shared subscription, keyed by group and topic. */
+const sharedTopics = new Map<
+    string,
+    { handlers: Set<{ current: Listener }>; unsubscribe: () => void }
+>();
+
+/** Adds `handler` to the shared subscription for `group` and `topic`. */
+function joinSharedTopic(
+    group: string,
+    topic: RealtimeTopic,
+    handler: { current: Listener },
+): { leave: () => void; fresh: boolean } {
+    const key = `${group}|${topicKey(topic)}`;
+    let entry = sharedTopics.get(key);
+    const fresh = !entry;
+    if (!entry) {
+        const handlers = new Set<{ current: Listener }>();
+        entry = {
+            handlers,
+            unsubscribe: client.subscribe(topic, (event) =>
+                handlers.values().next().value?.current(event),
+            ),
+        };
+        sharedTopics.set(key, entry);
+    }
+    const shared = entry;
+    shared.handlers.add(handler);
+    const leave = () => {
+        shared.handlers.delete(handler);
+        if (shared.handlers.size > 0) return;
+        shared.unsubscribe();
+        sharedTopics.delete(key);
+    };
+    return { leave, fresh };
+}
+
 /**
  * Calls `onEvent` for every change to `topic` while mounted. A null topic
  * subscribes to nothing. `onEvent` can change between renders without
@@ -330,18 +378,7 @@ export function useRealtimeTopic(
     topic: RealtimeTopic | null,
     onEvent: (event: RealtimeEvent) => void,
 ) {
-    const onEventRef = useRef(onEvent);
-    useEffect(() => {
-        onEventRef.current = onEvent;
-    });
-    const key = topic ? topicKey(topic) : null;
-
-    useEffect(() => {
-        if (!topic) return;
-        return client.subscribe(topic, (event) => onEventRef.current(event));
-        // the key covers the topic's contents
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [key]);
+    useSharedRealtimeTopic(useId(), topic, onEvent);
 }
 
 /** Subscribes to several topics at once, like every friend on a list. */
@@ -349,20 +386,80 @@ export function useRealtimeTopics(
     topics: readonly RealtimeTopic[],
     onEvent: (event: RealtimeEvent) => void,
 ) {
+    useSharedRealtimeTopics(useId(), topics, onEvent);
+}
+
+/**
+ * `useRealtimeTopic` for a hook mounted in many places at once, like a read
+ * every screen shows. Every mount with the same `group` and `topic` shares one
+ * subscription, and each event runs one handler, the earliest still mounted, so
+ * one event is one refetch however many components read it. `group` names what
+ * the handler does, usually the read's cache key. Handlers in one group must do
+ * the same thing.
+ *
+ * `onFresh` runs when this mount starts the subscription, since nothing was
+ * listening before and changes may have been missed. A read that skips
+ * refetching on mount refetches its cached value there.
+ */
+export function useSharedRealtimeTopic(
+    group: string,
+    topic: RealtimeTopic | null,
+    onEvent: (event: RealtimeEvent) => void,
+    onFresh?: () => void,
+) {
+    const topics = useMemo(() => (topic ? [topic] : []), [topic]);
+    useSharedRealtimeTopics(group, topics, onEvent, onFresh);
+}
+
+/** `useRealtimeTopics`, shared across mounts the way `useSharedRealtimeTopic` is. */
+export function useSharedRealtimeTopics(
+    group: string,
+    topics: readonly RealtimeTopic[],
+    onEvent: (event: RealtimeEvent) => void,
+    onFresh?: () => void,
+) {
     const onEventRef = useRef(onEvent);
+    const onFreshRef = useRef(onFresh);
     useEffect(() => {
         onEventRef.current = onEvent;
+        onFreshRef.current = onFresh;
     });
     const keys = topics.map(topicKey).sort().join(",");
 
     useEffect(() => {
-        const unsubscribes = topics.map((topic) =>
-            client.subscribe(topic, (event) => onEventRef.current(event)),
+        const joined = topics.map((topic) =>
+            joinSharedTopic(group, topic, onEventRef),
         );
+        if (joined.some((join) => join.fresh)) onFreshRef.current?.();
         return () => {
-            for (const unsubscribe of unsubscribes) unsubscribe();
+            for (const { leave } of joined) leave();
         };
         // keys covers the topics' contents
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [keys]);
+    }, [group, keys]);
+}
+
+/** How long a batched refetch waits for more events before it runs. */
+const REFETCH_BATCH_MS = 500;
+
+/**
+ * A stable trigger that runs `refetch` once, `REFETCH_BATCH_MS` after the
+ * first call, however many calls come in meanwhile. For a read many topics
+ * refetch, so a burst of events (every friend resyncing at once) is one fetch.
+ */
+export function useBatchedRefetch(refetch: () => unknown): () => void {
+    const refetchRef = useRef(refetch);
+    useEffect(() => {
+        refetchRef.current = refetch;
+    });
+    // not cleared on unmount: a shared subscription may have handed this
+    // mount the event for every reader of the key, and the refetch is global
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    return useCallback(() => {
+        if (timer.current) return;
+        timer.current = setTimeout(() => {
+            timer.current = null;
+            void refetchRef.current();
+        }, REFETCH_BATCH_MS);
+    }, []);
 }

@@ -1081,6 +1081,78 @@ async fn social_listening_back_repeat_and_stale_reports() {
 
 #[tokio::test]
 #[ignore]
+async fn social_listening_repeat_all_keeps_the_play_order() {
+    let txn = scratch().await;
+    let (host, _) = two_users(&txn).await;
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE live_sessions SET ended_at = now() WHERE host_id = $1 AND ended_at IS NULL",
+        [host.into()],
+    ))
+    .await
+    .unwrap();
+    let id = sessions::start_session(
+        &txn,
+        host,
+        sessions::NewSession {
+            name: "Repeat",
+            default_role: SessionRole::Controller,
+            allow_join_without_code: true,
+            listen_along: false,
+            approve_joins: false,
+        },
+    )
+    .await
+    .unwrap();
+    sessions::add_songs(
+        &txn,
+        host,
+        id,
+        &[song("40"), song("41"), song("42"), song("43")],
+        sessions::AddAt::End,
+        Some(sessions::StartAt {
+            position_ms: 0,
+            is_playing: true,
+        }),
+    )
+    .await
+    .unwrap();
+    let songs = || async {
+        let snap = sessions::get_snapshot(&txn, host, id).await.unwrap();
+        let mut ids = vec![snap.current.unwrap().song_id];
+        ids.extend(snap.up_next.into_iter().map(|entry| entry.song_id));
+        ids
+    };
+    let command = |command| sessions::playback_command(&txn, host, id, command);
+    command(PlaybackCommand::Pause).await.unwrap();
+    command(PlaybackCommand::Repeat {
+        mode: RepeatMode::All,
+    })
+    .await
+    .unwrap();
+
+    // a jump plays the current song, then skips the ones before the target.
+    // all in one transaction here, so now() alone could not order them
+    let snap = sessions::get_snapshot(&txn, host, id).await.unwrap();
+    let to = snap.up_next[1].entry_id;
+    command(PlaybackCommand::Jump { entry_id: to })
+        .await
+        .unwrap();
+    command(PlaybackCommand::Next).await.unwrap();
+    assert_eq!(songs().await, ["43", "40", "41", "42"]);
+    // and every loop after plays in that order
+    let mut played = Vec::new();
+    for _ in 0..8 {
+        command(PlaybackCommand::Next).await.unwrap();
+        played.push(songs().await.remove(0));
+    }
+    assert_eq!(played, ["40", "41", "42", "43", "40", "41", "42", "43"]);
+
+    txn.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore]
 async fn social_listening_joining_without_a_code_asks_the_host() {
     let txn = scratch().await;
     let (host, guest) = two_users(&txn).await;

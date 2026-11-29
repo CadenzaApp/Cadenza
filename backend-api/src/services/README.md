@@ -153,7 +153,9 @@ filter. Chunking the input is the caller's job.
 `ensure_default_tags_generated` is the one place that composes the two services with the db. It
 takes a slice of song ids and does nothing for the ones that already have a
 `default_tags_generation` row, which is the common case and costs one indexed read. For the rest
-it reads titles through `SongMetadataService` and formats them with `SongMetadata::description()`.
+it first charges `payer`, the user the read is for, one tag request against the admission quota
+(`None` for the backfill and spotlights), then reads titles through `SongMetadataService` and
+formats them with `SongMetadata::description()`.
 
 Then it claims every one of those songs with `db::tags::start_default_tag_generation`, which
 writes an `in_flight` row, and only then calls the generator. Anything else reading the same song

@@ -56,7 +56,8 @@ async fn prepare_spotlight_tags(
             return;
         }
         if let Err(err) =
-            ensure_default_tags_generated(db, song_meta_service, tag_gen_service, &song_ids).await
+            ensure_default_tags_generated(db, song_meta_service, tag_gen_service, &song_ids, None)
+                .await
         {
             eprintln!("[spotlights] generating default tags failed: {err}");
         }

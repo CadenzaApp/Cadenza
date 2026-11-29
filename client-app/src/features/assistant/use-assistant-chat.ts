@@ -2,7 +2,7 @@ import { useCallback } from "react";
 
 import { readQuerySettings } from "@/features/cadenza/query-settings";
 import { useAccount } from "@/lib/account";
-import { postToAPI } from "@/lib/api-actions";
+import { postToAPI, retryAfterMs } from "@/lib/api-actions";
 import { getErrorDetails } from "@/lib/error-utils";
 import { logHandledError } from "@/lib/log";
 import { refreshAfterAssistantChanges } from "@/lib/routes/assistant-actions";
@@ -222,15 +222,10 @@ export function useAssistantChat() {
 }
 
 function describeError(error: unknown) {
-    const details = getErrorDetails(error) as {
-        error_type?: unknown;
-        retry_after_secs?: unknown;
-    };
+    const details = getErrorDetails(error) as { error_type?: unknown };
     if (details.error_type === "UserRateLimited") {
-        const minutes =
-            typeof details.retry_after_secs === "number"
-                ? Math.max(1, Math.ceil(details.retry_after_secs / 60))
-                : null;
+        const wait = retryAfterMs(details);
+        const minutes = wait ? Math.max(1, Math.ceil(wait / 60_000)) : null;
         return minutes
             ? `You've sent a lot of messages. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
             : "You've sent a lot of messages. Try again later.";

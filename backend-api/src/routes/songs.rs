@@ -76,6 +76,7 @@ async fn get_default_tags_on_song_handler(
         &song_meta_service,
         &tag_gen_service,
         std::slice::from_ref(&params.song_id),
+        Some(claims.user_id),
     )
     .await?;
     spawn_store_song_metadata(db.clone(), song_meta_service, vec![params.song_id.clone()]);
@@ -166,8 +167,14 @@ async fn get_default_tags_on_songs_handler(
 ) -> Result<Json<HashMap<String, Vec<Tag>>>, CadenzaError> {
     check_batch_size(payload.song_ids.len())?;
 
-    ensure_default_tags_generated(&db, &song_meta_service, &tag_gen_service, &payload.song_ids)
-        .await?;
+    ensure_default_tags_generated(
+        &db,
+        &song_meta_service,
+        &tag_gen_service,
+        &payload.song_ids,
+        Some(claims.user_id),
+    )
+    .await?;
     spawn_store_song_metadata(db.clone(), song_meta_service, payload.song_ids.clone());
 
     let mut tags_by_song =

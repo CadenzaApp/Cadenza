@@ -30,7 +30,8 @@ nothing that comes back is persisted.
 `admission.rs` bounds API work to 64 active requests before JWT verification.
 WebSocket upgrades use separate bounded admission and first-message JWT authentication;
 see the Realtime section in the services README. Health probes bypass admission. Authenticated users get 600 requests per minute;
-tag suggestions and default-tag fetches also consume a paid-request allowance.
+tag suggestions, and default-tag reads that actually generate tags for a song, also consume a
+paid-request allowance (`charge_tag_request`). A default-tag read of songs already tagged is free.
 Fixed windows start with the first request, not midnight. All counters reset on
 restart/replacement. The user map expires inactive IDs after 24 hours and caps
 at 10,000 entries; it rejects new IDs rather than evicting active quotas.

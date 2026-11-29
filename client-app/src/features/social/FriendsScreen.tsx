@@ -4,6 +4,7 @@ import { useLayoutEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 
+import { AnswerButtons } from "@/components/custom/answer-buttons";
 import { ErrorNotice } from "@/components/custom/error-notice";
 import { SearchField } from "@/components/custom/search-field";
 import { useToast } from "@/components/custom/toast";
@@ -46,8 +47,7 @@ export function FriendsScreen() {
     const router = useRouter();
     const { listBottomInset } = useScreenOverlayInsets();
     const scroll = useScreenScroll();
-    const { foreground, primaryForeground, mutedForeground, brand } =
-        useAppTheme().colors;
+    const { foreground, mutedForeground, brand } = useAppTheme().colors;
     const {
         incoming,
         outgoing,
@@ -113,55 +113,33 @@ export function FriendsScreen() {
                             people={incoming}
                             onPress={openProfile}
                             renderActions={(person) => (
-                                <View className="flex-row items-center gap-2">
-                                    <Button
-                                        accessibilityLabel={`Ignore ${person.username}`}
-                                        className="w-9 px-0"
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={requestBusy}
-                                        onPress={() =>
-                                            void cancelFriendRequest({
-                                                user_id: person.user_id,
-                                            }).then(() =>
-                                                showToast(
-                                                    `Ignored ${person.username}'s friend request`,
-                                                    undefined,
-                                                    "success",
-                                                ),
-                                            )
-                                        }
-                                    >
-                                        <Ionicons
-                                            name="close"
-                                            size={18}
-                                            color={foreground}
-                                        />
-                                    </Button>
-                                    <Button
-                                        accessibilityLabel={`Accept ${person.username}`}
-                                        className="w-9 px-0"
-                                        size="sm"
-                                        disabled={requestBusy}
-                                        onPress={() =>
-                                            void acceptFriendRequest({
-                                                user_id: person.user_id,
-                                            }).then(() =>
-                                                showToast(
-                                                    `Accepted ${person.username}'s friend request`,
-                                                    undefined,
-                                                    "success",
-                                                ),
-                                            )
-                                        }
-                                    >
-                                        <Ionicons
-                                            name="checkmark"
-                                            size={18}
-                                            color={primaryForeground}
-                                        />
-                                    </Button>
-                                </View>
+                                <AnswerButtons
+                                    rejectLabel={`Ignore ${person.username}`}
+                                    acceptLabel={`Accept ${person.username}`}
+                                    disabled={requestBusy}
+                                    onReject={() =>
+                                        void cancelFriendRequest({
+                                            user_id: person.user_id,
+                                        }).then(() =>
+                                            showToast(
+                                                `Ignored ${person.username}'s friend request`,
+                                                undefined,
+                                                "success",
+                                            ),
+                                        )
+                                    }
+                                    onAccept={() =>
+                                        void acceptFriendRequest({
+                                            user_id: person.user_id,
+                                        }).then(() =>
+                                            showToast(
+                                                `Accepted ${person.username}'s friend request`,
+                                                undefined,
+                                                "success",
+                                            ),
+                                        )
+                                    }
+                                />
                             )}
                         />
                     ) : null}

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
     applyOps,
+    echoesOwnReport,
     hostQueueIds,
     hostTarget,
     reconcile,
@@ -123,4 +124,14 @@ test("the host's phone holds the session's songs after one it does not have", ()
     const local = { songIds: ["i.lib"], index: 0 };
     const ops = reconcile(local, hostQueueIds(entries, entries, "i.lib"));
     assert.deepEqual(applyOps(local, ops), ["i.lib", "a", "b", "c"]);
+});
+
+test("only the very next version from our own report is skipped", () => {
+    assert.equal(echoesOwnReport(5, 4, [5]), true);
+    // a report that moved on, like onto the last song on repeat all, is not
+    // kept as our own, so the songs put back reach the phone
+    assert.equal(echoesOwnReport(5, 4, []), false);
+    // a version in between holds something else too
+    assert.equal(echoesOwnReport(5, 3, [5]), false);
+    assert.equal(echoesOwnReport(5, null, [5]), false);
 });

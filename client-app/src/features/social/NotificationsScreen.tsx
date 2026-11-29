@@ -19,10 +19,10 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 
+import { AnswerButtons } from "@/components/custom/answer-buttons";
 import { ListDivider } from "@/components/custom/list-divider";
 import { SwipeToDelete } from "@/components/custom/swipe-to-delete";
 import { useToast } from "@/components/custom/toast";
-import { Button } from "@/components/ui/button";
 import { GlassConfirmDialog } from "@/components/ui/glass-confirm-dialog";
 import { GlassIconButton } from "@/components/ui/glass-icon-button";
 import { Text } from "@/components/ui/text";
@@ -512,7 +512,7 @@ function NotificationRow({
     ) => void;
     onOpenPost: (postId: number) => void;
 }) {
-    const { foreground, brand, primaryForeground } = useAppTheme().colors;
+    const { foreground, brand } = useAppTheme().colors;
     const icon = NOTIFICATION_ICON[item.type];
     const iconColor = icon === "person-add" ? foreground : brand;
 
@@ -535,42 +535,22 @@ function NotificationRow({
                     {item.content}
                 </Text>
                 {request === "open" ? (
-                    <View className="flex-row items-center gap-2 pt-1">
-                        <Button
-                            accessibilityLabel={
+                    <View className="pt-1">
+                        <AnswerButtons
+                            rejectLabel={
                                 item.type === "session_join_request"
                                     ? `Don't let ${item.title} in`
                                     : `Ignore ${item.title}`
                             }
-                            className="w-9 px-0"
-                            size="sm"
-                            variant="outline"
-                            disabled={requestBusy}
-                            onPress={() => void onAnswer(item, "ignored")}
-                        >
-                            <Ionicons
-                                name="close"
-                                size={18}
-                                color={foreground}
-                            />
-                        </Button>
-                        <Button
-                            accessibilityLabel={
+                            acceptLabel={
                                 item.type === "session_join_request"
                                     ? `Let ${item.title} in`
                                     : `Accept ${item.title}`
                             }
-                            className="w-9 px-0"
-                            size="sm"
                             disabled={requestBusy}
-                            onPress={() => void onAnswer(item, "accepted")}
-                        >
-                            <Ionicons
-                                name="checkmark"
-                                size={18}
-                                color={primaryForeground}
-                            />
-                        </Button>
+                            onReject={() => void onAnswer(item, "ignored")}
+                            onAccept={() => void onAnswer(item, "accepted")}
+                        />
                     </View>
                 ) : request ? (
                     <Text className="pt-1 text-sm text-muted-foreground">

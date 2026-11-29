@@ -783,7 +783,10 @@ async fn renumber(txn: &DatabaseTransaction, session_id: Uuid) -> Result<(), Cad
     Ok(())
 }
 
-/// Marks `entry_ids` played, in that order.
+/// Marks `entry_ids` played, in that order. `played_at` is the statement's
+/// time, not the transaction's: a write that waited on the session lock marks
+/// after the one holding it, so repeat all and back keep the real order. Each
+/// id is a microsecond past the one before it.
 async fn mark_played(
     txn: &DatabaseTransaction,
     session_id: Uuid,
@@ -793,7 +796,9 @@ async fn mark_played(
         return Ok(());
     }
     txn.execute_raw(stmt(
-        "UPDATE live_session_queue SET status = 'played', played_at = now()
+        "UPDATE live_session_queue SET status = 'played',
+             played_at = statement_timestamp()
+                 + array_position($2, entry_id) * interval '1 microsecond'
          WHERE session_id = $1 AND entry_id = ANY($2)",
         vec![session_id.into(), entry_ids.to_vec().into()],
     ))
@@ -1906,7 +1911,7 @@ pub async fn add_songs(
     if status == SessionEntryStatus::Queued {
         renumber(&txn, session_id).await?;
         if at == AddAt::PlayNow {
-            advance_to(&txn, &session, first_added, true, AnchorBy::Command).await?;
+            advance_to(&txn, &session, &[], first_added, true, AnchorBy::Command).await?;
         } else if session.current_entry_id.is_none()
             // an empty session starts on what was just added
             && let Some(first) = queued_entries(&txn, session_id).await?.first()
@@ -2049,18 +2054,22 @@ pub async fn move_entry(
     Ok(version)
 }
 
-/// Moves the current song to `played` and makes `next` current from 0,
-/// playing when `playing` and there is a next.
+/// Moves the current song, then `skipped`, to `played` and makes `next`
+/// current from 0, playing when `playing` and there is a next.
 async fn advance_to(
     txn: &DatabaseTransaction,
     session: &SessionRow,
+    skipped: &[i64],
     next: Option<i64>,
     playing: bool,
     by: AnchorBy,
 ) -> Result<(), CadenzaError> {
-    if let Some(current) = session.current_entry_id {
-        mark_played(txn, session.session_id, &[current]).await?;
-    }
+    let played: Vec<i64> = session
+        .current_entry_id
+        .into_iter()
+        .chain(skipped.iter().copied())
+        .collect();
+    mark_played(txn, session.session_id, &played).await?;
     let playing = next.is_some() && playing;
     set_anchor(txn, session.session_id, next, playing, 0, by).await?;
     renumber(txn, session.session_id).await?;
@@ -2114,6 +2123,7 @@ pub async fn playback_command(
             advance_to(
                 &txn,
                 &session,
+                &[],
                 up_next.first().map(|entry| entry.entry_id),
                 session.is_playing,
                 AnchorBy::Command,
@@ -2192,8 +2202,15 @@ pub async fn playback_command(
                 .take_while(|entry| entry.entry_id != entry_id)
                 .map(|entry| entry.entry_id)
                 .collect();
-            mark_played(&txn, session_id, &skipped).await?;
-            advance_to(&txn, &session, Some(entry_id), true, AnchorBy::Command).await?;
+            advance_to(
+                &txn,
+                &session,
+                &skipped,
+                Some(entry_id),
+                true,
+                AnchorBy::Command,
+            )
+            .await?;
             false
         }
     };
@@ -2320,6 +2337,7 @@ pub async fn host_advance(
     advance_to(
         &txn,
         &session,
+        &[],
         next,
         session.is_playing,
         AnchorBy::HostPhone,

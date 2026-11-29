@@ -1,7 +1,7 @@
 //! Bounded, process-local admission. All counters reset on restart.
 use crate::{AppState, auth::SupabaseClaims, err::CadenzaError};
 use axum::{
-    extract::{OriginalUri, Request, State},
+    extract::{Request, State},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -80,14 +80,15 @@ struct Limits {
     provider_day: Window,
 }
 impl Limits {
-    fn admit(&mut self, user: Uuid, paid: bool, now: Instant) -> bool {
+    /// The user's quotas, or None when the bounded map is full.
+    fn user(&mut self, user: Uuid, now: Instant) -> Option<&mut User> {
         // Expiry preserves the full daily quota window. Never evict an active quota
         // just to admit a new ID; fail closed when the bounded map is full.
         if !self.users.contains_key(&user) {
             self.users
                 .retain(|_, v| now.duration_since(v.seen) < Duration::from_secs(86400));
             if self.users.len() >= 10000 {
-                return false;
+                return None;
             }
         }
         let user = self.users.entry(user).or_insert_with(|| User {
@@ -97,6 +98,13 @@ impl Limits {
             paid_day: Window::default(),
         });
         user.seen = now;
+        Some(user)
+    }
+
+    fn admit(&mut self, user: Uuid, now: Instant) -> bool {
+        let Some(user) = self.user(user, now) else {
+            return false;
+        };
         if !user
             .requests
             .available(now, Duration::from_secs(60), config().requests)
@@ -104,19 +112,25 @@ impl Limits {
             return false;
         }
         user.requests.used += 1;
-        if paid {
-            if !user
-                .paid_minute
-                .available(now, Duration::from_secs(60), config().paid_minute)
-                || !user
-                    .paid_day
-                    .available(now, Duration::from_secs(86400), config().paid_day)
-            {
-                return false;
-            }
-            user.paid_minute.used += 1;
-            user.paid_day.used += 1;
+        true
+    }
+
+    /// Takes one tag request off the user's minute and day quotas.
+    fn charge_tag_request(&mut self, user: Uuid, now: Instant) -> bool {
+        let Some(user) = self.user(user, now) else {
+            return false;
+        };
+        if !user
+            .paid_minute
+            .available(now, Duration::from_secs(60), config().paid_minute)
+            || !user
+                .paid_day
+                .available(now, Duration::from_secs(86400), config().paid_day)
+        {
+            return false;
         }
+        user.paid_minute.used += 1;
+        user.paid_day.used += 1;
         true
     }
 }
@@ -168,18 +182,14 @@ pub fn metrics_snapshot() -> MetricsSnapshot {
 pub async fn admit(
     State(_state): State<AppState>,
     Claims { claims, .. }: Claims<SupabaseClaims>,
-    OriginalUri(uri): OriginalUri,
     request: Request,
     next: Next,
 ) -> Response {
-    let paid = matches!(
-        uri.path(),
-        "/tags/suggest" | "/songs/default-tags" | "/songs/default-tags/batch"
-    ) && request.method() != axum::http::Method::DELETE;
+    // tag generation is charged where it happens, by `charge_tag_request`
     if !limits()
         .lock()
         .expect("admission limits")
-        .admit(claims.user_id, paid, Instant::now())
+        .admit(claims.user_id, Instant::now())
     {
         crate::metrics::global()
             .refusals
@@ -188,6 +198,23 @@ pub async fn admit(
         return CadenzaError::RateLimited.into_response();
     }
     next.run(request).await
+}
+
+/// Charges `user` one tag request, for work that is about to call the tag
+/// generator on their behalf. `RateLimited` past their minute or day quota.
+pub fn charge_tag_request(user: Uuid) -> Result<(), CadenzaError> {
+    if limits()
+        .lock()
+        .expect("admission limits")
+        .charge_tag_request(user, Instant::now())
+    {
+        return Ok(());
+    }
+    crate::metrics::global()
+        .refusals
+        .with_label_values(&["request_or_tag_quota"])
+        .inc();
+    Err(CadenzaError::RateLimited)
 }
 
 /// Runs before JWT verification. Health routes are merged outside this layer.
@@ -238,18 +265,30 @@ mod tests {
         let now = Instant::now();
         let id = Uuid::new_v4();
         for _ in 0..30 {
-            assert!(limits.admit(id, true, now));
+            assert!(limits.charge_tag_request(id, now));
         }
-        assert!(!limits.admit(id, true, now));
-        assert!(limits.admit(Uuid::new_v4(), true, now));
-        assert!(limits.admit(id, true, now + Duration::from_secs(60)));
+        assert!(!limits.charge_tag_request(id, now));
+        assert!(limits.charge_tag_request(Uuid::new_v4(), now));
+        assert!(limits.charge_tag_request(id, now + Duration::from_secs(60)));
         for minute in 1..36 {
             for _ in 0..30 {
-                limits.admit(id, true, now + Duration::from_secs(minute * 60));
+                limits.charge_tag_request(id, now + Duration::from_secs(minute * 60));
             }
         }
-        assert!(!limits.admit(id, true, now + Duration::from_secs(2400)));
-        assert!(limits.admit(id, true, now + Duration::from_secs(86400)));
+        assert!(!limits.charge_tag_request(id, now + Duration::from_secs(2400)));
+        assert!(limits.charge_tag_request(id, now + Duration::from_secs(86400)));
+    }
+    #[test]
+    fn tag_charges_do_not_use_the_request_quota() {
+        let mut limits = Limits::default();
+        let now = Instant::now();
+        let id = Uuid::new_v4();
+        for _ in 0..30 {
+            assert!(limits.charge_tag_request(id, now));
+        }
+        assert!(!limits.charge_tag_request(id, now));
+        assert!(limits.admit(id, now));
+        assert!(limits.charge_tag_request(id, now + Duration::from_secs(60)));
     }
     #[test]
     fn window_refusals_do_not_extend_the_window() {

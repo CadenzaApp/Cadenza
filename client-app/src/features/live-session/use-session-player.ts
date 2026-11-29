@@ -12,6 +12,7 @@ import {
     useLocalPlaybackState,
 } from "@/lib/playback";
 import { playerArtworkUrl } from "@/lib/artwork";
+import { useAudioDetour, useFollowAudioDetours } from "@/lib/audio-detour";
 import type { PlaySource } from "@/lib/play-source";
 import { serverNow } from "@/lib/realtime";
 import { isPendingEntry } from "@/lib/session-optimistic";
@@ -25,6 +26,7 @@ import {
 import { takeLeavingForOwnMusic } from "./own-music";
 import {
     DRIFT_TOLERANCE_MS,
+    echoesOwnReport,
     hostQueueIds,
     reconcile,
     shouldCorrectDrift,
@@ -96,7 +98,10 @@ export function sessionTarget(session: LiveSession): LiveSessionEntry[] {
  * `reconcile` (replaced only when the current song differs), play or pause is
  * matched, and drift past 2 s is corrected at most every 5 s, or right away
  * for a new command like a seek. A version the host's own report produced is
- * skipped, since the phone is already there. A version that lands while the
+ * skipped when it moved playback alone and directly follows the last one
+ * applied, since the phone is already there (`echoesOwnReport`). Any other is
+ * applied, so the songs repeat all puts back reach the phone before its queue
+ * runs out. A version that lands while the
  * last one is still being applied is applied after it.
  *
  * The session's shuffle and repeat are its own, so the phone's shuffle stays
@@ -122,6 +127,12 @@ export function sessionTarget(session: LiveSession): LiveSessionEntry[] {
  *
  * A member leaving gets their old queue back, paused, unless they left to
  * play something of their own (`own-music.ts`).
+ *
+ * While an audio detour has the phone (`audio-detour.ts`, like a preview clip
+ * from a social card), nothing is applied or reported, so the session goes on
+ * for everyone else; a host's paused phone would otherwise pause it for all.
+ * When the detour ends the phone resyncs to the latest snapshot as if steered:
+ * the session's song, position, and play state.
  */
 export function useSessionPlayer(
     session: LiveSession | null,
@@ -135,6 +146,8 @@ export function useSessionPlayer(
 
     const isHost = session?.my_role === "host";
     const active = playsHere(session, canPlay);
+    const detour = useAudioDetour();
+    useFollowAudioDetours(active);
 
     const target = useMemo(
         () => (session ? sessionTarget(session) : []),
@@ -163,6 +176,8 @@ export function useSessionPlayer(
     const appliedSession = useRef<LiveSession | null>(null);
     // bumped when an apply finishes, so a version that landed meanwhile runs
     const [settled, setSettled] = useState(0);
+    /** Set when a detour ends, so the next apply resyncs whatever it is. */
+    const resync = useRef(false);
     const savedQueue = useRef<{ tracks: MusicItem[]; index: number } | null>(
         null,
     );
@@ -207,11 +222,24 @@ export function useSessionPlayer(
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active]);
 
+    // a detour ending reapplies the latest snapshot, steered
+    const wasDetour = useRef(detour);
+    useEffect(() => {
+        const ended = wasDetour.current && !detour;
+        wasDetour.current = detour;
+        if (!ended || !active) return;
+        // the apply effect below runs next, as `detour` changed
+        resync.current = true;
+        appliedSession.current = null;
+    }, [detour, active]);
+
     // apply each new snapshot
     const version = session?.version;
     useEffect(() => {
-        if (!active || !session || version === undefined) return;
+        if (!active || detour || !session || version === undefined) return;
         if (applying.current || appliedSession.current === session) return;
+        const forced = resync.current;
+        resync.current = false;
         const newVersion = appliedVersion.current !== version;
         const seq = session.playback.command_seq;
         const last = followed.current;
@@ -223,9 +251,14 @@ export function useSessionPlayer(
         // our own report, unless a command came in with it
         if (
             newVersion &&
-            ownVersions.current.includes(version) &&
+            echoesOwnReport(
+                version,
+                appliedVersion.current,
+                ownVersions.current,
+            ) &&
             sameSession &&
-            !commanded
+            !commanded &&
+            !forced
         ) {
             appliedVersion.current = version;
             appliedSession.current = session;
@@ -241,6 +274,7 @@ export function useSessionPlayer(
         // a host picking up a session follows it only when it has another
         // song to go to; a new, empty one leaves the phone playing
         const steered =
+            forced ||
             !isHost ||
             (sameSession
                 ? commanded
@@ -360,9 +394,10 @@ export function useSessionPlayer(
             }
             // a command, like a seek or back, is followed at once; only drift
             // waits out the interval
-            const sinceSeek = commanded
-                ? Number.POSITIVE_INFINITY
-                : now - lastSeekAt.current;
+            const sinceSeek =
+                commanded || forced
+                    ? Number.POSITIVE_INFINITY
+                    : now - lastSeekAt.current;
             if (
                 shouldCorrectDrift(
                     playback.progress * 1000,
@@ -376,7 +411,7 @@ export function useSessionPlayer(
         }
         // a new snapshot is the trigger; the rest is read at that moment
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active, session, settled]);
+    }, [active, detour, session, settled]);
 
     // the host reports what its phone is really doing
     const activeSong = playback.activeTrack
@@ -391,7 +426,8 @@ export function useSessionPlayer(
     } | null>(null);
 
     useEffect(() => {
-        if (!active || !isHost || !session) return;
+        // a detour's pause is this phone's alone, never the session's
+        if (!active || !isHost || !session || detour) return;
         // a song added a moment ago has no real id yet; the snapshot that
         // gives it one runs this again
         if (reportedEntry && isPendingEntry(reportedEntry)) return;
@@ -429,7 +465,10 @@ export function useSessionPlayer(
                             ? seen.seq
                             : null,
                 });
-                if (result?.version != null) {
+                // only a report that moved playback alone leaves nothing
+                // new for this phone. one that moved on can put played songs
+                // back on repeat all, which the phone has to queue
+                if (result?.version != null && result.playback) {
                     ownVersions.current = [
                         ...ownVersions.current,
                         result.version,
@@ -444,6 +483,7 @@ export function useSessionPlayer(
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
         active,
+        detour,
         isHost,
         reportedEntry?.entry_id,
         playback.isPlaying,
