@@ -55,9 +55,33 @@ class AppleMusicKitModule : Module() {
     private var playerController: MediaPlayerController? = null
 
     // the controller cannot empty its queue, so after `stop` the snapshot
-    // hides the item it keeps until a new queue is prepared
-    private var stopped = false
-    private var isNativeLoaded = false
+    // hides the item it keeps until a new queue is prepared. true from the
+    // start too: `preparePlayer` builds the controller before anything of
+    // ours is queued
+    private var stopped = true
+
+    // Loaded once, by whichever thread asks first. `lazy` is synchronized, so
+    // a command on the main thread waits for a `preparePlayer` still loading.
+    // A failure is not retried: the only cause is a device the SDK cannot run on.
+    private val nativeLibrariesLoaded: Boolean by lazy {
+        // Disable JavaCPP's memory guard. It compares the whole process RSS
+        // to 2x the Java heap limit and throws OutOfMemoryError past it,
+        // e.g. on skip. It reads these once, when org.bytedeco.javacpp.Pointer
+        // initializes, and loading appleMusicSDK does that from JNI_OnLoad.
+        // So they must be set before loadLibrary, or they are ignored.
+        System.setProperty("org.bytedeco.javacpp.maxphysicalbytes", "0")
+        System.setProperty("org.bytedeco.javacpp.maxbytes", "0")
+
+        try {
+            System.loadLibrary("c++_shared")
+            System.loadLibrary("appleMusicSDK")
+            Log.i(TAG, "Native C++ libraries loaded successfully.")
+            true
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to load native Apple Music libraries.", e)
+            false
+        }
+    }
 
     // Expo's default async queue is one thread. A read that ran there held
     // every other Apple Music read until the response was downloaded and
@@ -87,26 +111,8 @@ class AppleMusicKitModule : Module() {
             return null
         }
 
-        // LOAD THE NATIVE C++ LIBRARIES BEFORE INITIALIZING THE SDK
-        if (!isNativeLoaded) {
-            // Disable JavaCPP's memory guard. It compares the whole process RSS
-            // to 2x the Java heap limit and throws OutOfMemoryError past it,
-            // e.g. on skip. It reads these once, when org.bytedeco.javacpp.Pointer
-            // initializes, and loading appleMusicSDK does that from JNI_OnLoad.
-            // So they must be set before loadLibrary, or they are ignored.
-            System.setProperty("org.bytedeco.javacpp.maxphysicalbytes", "0")
-            System.setProperty("org.bytedeco.javacpp.maxbytes", "0")
-
-            try {
-                System.loadLibrary("c++_shared")
-                System.loadLibrary("appleMusicSDK")
-                isNativeLoaded = true
-                Log.i(TAG, "Native C++ libraries loaded successfully.")
-            } catch (e: Throwable) {
-                Log.e(TAG, "Failed to load native Apple Music libraries.", e)
-                return null
-            }
-        }
+        // the SDK needs its native libraries before the controller exists
+        if (!nativeLibrariesLoaded) return null
 
         val tokenProvider = object : TokenProvider {
             override fun getDeveloperToken(): String {
@@ -306,6 +312,25 @@ class AppleMusicKitModule : Module() {
                 )
             }
         }
+
+        // the queue commands below prepare with play-when-ready on, so they
+        // start playing themselves and need no `play` after them
+        Constant("queueStartsPlayback") { true }
+
+        // Builds the controller ahead of the first play, which otherwise pays
+        // for it. Call it only once the tokens are set, since the controller
+        // depends on them. The libraries load on this pool rather than the
+        // main thread; only the controller is built there. Resolves whether
+        // the player exists.
+        AsyncFunction("preparePlayer") { promise: Promise ->
+            if (!nativeLibrariesLoaded) {
+                promise.resolve(false)
+                return@AsyncFunction
+            }
+            Handler(Looper.getMainLooper()).post {
+                promise.resolve(getOrCreatePlayerController() != null)
+            }
+        }.runOnQueue(apiScope)
 
         AsyncFunction("play") { promise: Promise ->
             Handler(Looper.getMainLooper()).post {

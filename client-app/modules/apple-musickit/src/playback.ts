@@ -18,6 +18,11 @@ export interface PlaybackApi {
     useIsPlaying(): boolean;
     /** Fetches and publishes the latest native playback state. */
     refreshPlaybackSnapshot(): Promise<PlaybackSnapshot>;
+    /**
+     * Builds the native player before the first play needs it. Android only,
+     * and only once the tokens are set; elsewhere it does nothing.
+     */
+    preparePlayer(): Promise<void>;
     /** Loads a single Apple Music item and starts playing it. */
     playTrack(track: MusicItem, type?: PlaybackQueueType): Promise<void>;
     /** Replaces the native queue with the specified Apple Music item. */
@@ -75,6 +80,13 @@ export const Playback: PlaybackApi = {
                 });
         }
         return playbackRefreshPromise;
+    },
+    preparePlayer: async (): Promise<void> => {
+        // x86 emulators can't load Apple's ARM-only player
+        if (process.env.EXPO_PUBLIC_MUSICKIT_TARGET === "android_studio")
+            return;
+        // the native player, whichever engine is current
+        await nativeEngine?.preparePlayer?.();
     },
     playTrack: (track, type) =>
         playbackImplementation.playTrack(
@@ -159,6 +171,13 @@ interface PlaybackExpectation {
 }
 
 export interface PlaybackNativeModule {
+    /**
+     * True when `setPlaybackQueue` and `setSongPlaybackQueue` start playing
+     * on their own, so no `play` follows them. Android only.
+     */
+    readonly queueStartsPlayback?: boolean;
+    /** Builds the player ahead of the first play. Android only. */
+    preparePlayer?(): Promise<boolean>;
     play(): Promise<void>;
     pause(): Promise<void>;
     /** Stops and empties the queue, so the snapshot has no current track. */
@@ -617,7 +636,8 @@ const playbackImplementation: PlaybackImplementationApi = {
                     items.map(({ type }) => type),
                     boundedIndex,
                 );
-                await nativeModule.play();
+                if (!nativeModule.queueStartsPlayback)
+                    await nativeModule.play();
             });
             await playbackImplementation.reconcilePlaybackSnapshot(
                 expectation.revision,
@@ -688,6 +708,11 @@ const playbackImplementation: PlaybackImplementationApi = {
 
     setShuffleMode: async (mode: ShuffleMode): Promise<void> => {
         const nativeModule = requirePlaybackNative();
+        // Play and Shuffle set the mode before every queue, mostly to what it
+        // already is. the snapshot holds what the player last reported, or
+        // what was last set, so an unchanged mode skips the native round trip
+        if (playbackImplementation.getPlaybackSnapshot().shuffleMode === mode)
+            return;
         playbackImplementation.updatePlaybackSnapshot({
             ...playbackImplementation.getPlaybackSnapshot(),
             shuffleMode: mode,
@@ -727,7 +752,8 @@ const playbackImplementation: PlaybackImplementationApi = {
         try {
             await playbackImplementation.enqueuePlaybackCommand(async () => {
                 await nativeModule.setPlaybackQueue(playbackId, type);
-                await nativeModule.play();
+                if (!nativeModule.queueStartsPlayback)
+                    await nativeModule.play();
             });
             await playbackImplementation.reconcilePlaybackSnapshot(
                 expectation.revision,

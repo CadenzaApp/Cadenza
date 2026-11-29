@@ -34,6 +34,10 @@ export interface AppleMusicKitNativeModule {
     refreshUserToken(developerToken: string): Promise<AuthResult>;
     getSubscription(): Promise<AppleMusicSubscription>;
     setTokens(developerToken: string, userToken: string | null): Promise<void>;
+    /** Android only: the queue commands start playing on their own. */
+    readonly queueStartsPlayback?: boolean;
+    /** Android only: builds the player ahead of the first play. */
+    preparePlayer?(): Promise<boolean>;
     play(): Promise<void>;
     pause(): Promise<void>;
     /** Stops and empties the queue. */

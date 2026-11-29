@@ -106,15 +106,21 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
     const isConnected =
         authResult?.status === AuthStatus.Authorized && hasUserToken;
 
+    // the pair native was last given. every `Auth.setTokens` goes through
+    // `restoreNativeTokens`, so this is what native holds
+    const sentTokens = useRef<{
+        developerToken: string;
+        userToken: string | null;
+    } | null>(null);
     const restoreNativeTokens = useCallback(
         async (result: AuthResult | null) => {
             const developerToken = getDeveloperToken();
-            if (result?.status === AuthStatus.Authorized && result.userToken) {
-                await Auth.setTokens(developerToken, result.userToken);
-                return;
-            }
-
-            await Auth.setTokens(developerToken, null);
+            const userToken =
+                result?.status === AuthStatus.Authorized && result.userToken
+                    ? result.userToken
+                    : null;
+            await Auth.setTokens(developerToken, userToken);
+            sentTokens.current = { developerToken, userToken };
         },
         [],
     );
@@ -194,7 +200,15 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
             authResult?.status === AuthStatus.Authorized &&
             authResult.userToken
         ) {
-            await restoreNativeTokens(authResult);
+            // every play calls this. sending native the tokens it already
+            // holds costs a round trip and clears its cached storefront
+            const sent = sentTokens.current;
+            if (
+                sent?.userToken !== authResult.userToken ||
+                sent.developerToken !== getDeveloperToken()
+            ) {
+                await restoreNativeTokens(authResult);
+            }
             return authResult;
         }
 

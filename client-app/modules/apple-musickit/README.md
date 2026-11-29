@@ -23,8 +23,19 @@ Import `Auth`, `MusicKit`, `Playback`, and their public types from
   back to native. The old engine is stopped and emptied (`stop()`, queued behind
   commands already sent), so nothing it held plays or comes back later.
   `Playback.stop()` does the same to the current engine. Android cannot empty
-  its queue, so after `stop` its snapshot hides the kept item until the next
-  queue is prepared.
+  its queue, so after `stop`, and before the first queue, its snapshot hides
+  the item the controller holds until a queue is prepared.
+- `Playback.preparePlayer()` builds the Android player before the first play,
+  which otherwise waits for it. `PlaybackProvider` calls it once the native
+  engine is chosen, since the controller needs the tokens set first. The SDK's
+  native libraries load off the main thread; only the controller is built
+  there. It does nothing on iOS.
+- Android's `setPlaybackQueue` and `setSongPlaybackQueue` prepare with
+  play-when-ready on, and the module says so with the `queueStartsPlayback`
+  constant. `playTrack` and `playSongQueue` skip the `play()` after them for
+  that engine only; iOS and the preview player still need it.
+  `setShuffleMode` returns early when the snapshot already has that mode, since
+  Play and Shuffle set it before every queue.
 - `Auth.getSubscription()` says whether the connected account can play full
   songs (`canPlayCatalogContent`). iOS reads `MusicSubscription`; Android cannot
   tell and resolves `{}`.
