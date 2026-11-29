@@ -1,9 +1,7 @@
 # Apple MusicKit Expo module
 
 This local Expo module provides Apple Music authorization, catalog and library
-lookups, favorites, and native playback on iOS and Android. A mock implementation
-supports frontend development in Expo Go without Apple Music credentials or a
-subscription.
+lookups, favorites, and native playback on iOS and Android.
 
 ## Consumer API
 
@@ -62,31 +60,6 @@ TypeScript API takes an options object either way.
 
 Use `Auth.isAvailable()`, `MusicKit.isAvailable()`, or `Playback.isAvailable()`
 when rendering a surface that may run on web or in Expo Go.
-
-## Mock mode
-
-Set the following public environment variable before starting Expo:
-
-```sh
-EXPO_PUBLIC_MOCK_MUSICKIT=1
-```
-
-Mock mode supplies authorization, catalog and library fixtures, including album release dates, paginated
-collections, album and playlist contents, mutable favorite state for songs and
-collections, the full queue
-surface (reorder, remove, jump, play next, shuffle, repeat), playlist writes,
-artists, and playback snapshots with simulated progress. Mock artist ids are
-derived from the artist name, so every fixture has one without the fixtures
-carrying it. Library albums and both artist lists are
-derived from the song fixtures rather than written out, so every album the mock
-lists has tracks behind it and every artist it lists has songs. Mock library
-artists always carry a `catalogId`, so the tap into the artist screen is
-exercisable in Expo Go. It does not play audio and does not
-require `EXPO_PUBLIC_MUSICKIT_DEVELOPER_TOKEN`.
-
-Unset `EXPO_PUBLIC_MOCK_MUSICKIT` for native MusicKit builds. The mock switch is
-evaluated when the JavaScript bundle is created, so restart Expo after changing
-it.
 
 ## Silent playback (x86 Android emulators)
 
@@ -158,7 +131,6 @@ Compile native targets with the `AppleMusicKitModule` Xcode scheme and Gradle's
 | `src/auth.ts`                                      | Authorization and native token management.                                                                                                            |
 | `src/library.ts`                                   | Catalog search, library pages, album and playlist tracks, favorites, playlist writes, artists.                                                        |
 | `src/playback.ts`                                  | Native playback commands and the playback snapshot hooks.                                                                                             |
-| `src/mock-native-module.ts`                        | The `EXPO_PUBLIC_MOCK_MUSICKIT=1` implementation. Fixtures, paginated collections, simulated progress.                                                |
 | `ios/AppleMusicKitModule.swift`                    | iOS native module, and `MusicKitException`, the error type every iOS throw uses.                                                                      |
 | `ios/PageOptions.swift`                            | The `Record` types for paged options, and the limit/offset clamp they share.                                                                          |
 | `android/src/main/java/.../AppleMusicKitModule.kt` | Android native module.                                                                                                                                |
@@ -378,7 +350,7 @@ whole queue, counting the entry that is playing, which is the same index space
 `playQueueItem` forward **discards** everything it skipped over. Neither player
 can move the cursor without consuming the queue: MusicKit will not set
 `currentEntry`, and the Android SDK only skips to a queue id. Apple Music's own
-up-next list behaves the same way, so the platforms and the mock all agree.
+up-next list behaves the same way, so the platforms agree.
 
 A module that cannot report a mode leaves it off the snapshot rather than
 guessing, and `src/playback.ts` keeps the last value it set.

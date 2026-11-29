@@ -112,7 +112,7 @@ directories with only a few straightforward files do not need documentation.
 | [client-app/src/features/live-session/README.md](client-app/src/features/live-session/README.md)                     | Live sessions: playing one on this phone, and its screens                         |
 | [client-app/src/features/shared-playlists/README.md](client-app/src/features/shared-playlists/README.md)             | Shared playlist screens                                                           |
 | [client-app/src/features/search/README.md](client-app/src/features/search/README.md)                                 | Search tab recents and the tag shelf                                              |
-| [client-app/modules/apple-musickit/README.md](client-app/modules/apple-musickit/README.md)                           | Native Apple Music auth, catalog, library, playback, mock mode                    |
+| [client-app/modules/apple-musickit/README.md](client-app/modules/apple-musickit/README.md)                           | Native Apple Music auth, catalog, library, playback                               |
 | [client-app/modules/image-color/README.md](client-app/modules/image-color/README.md)                                 | Native average color of a remote image                                            |
 
 ## Documentation policy
