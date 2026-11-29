@@ -14,11 +14,13 @@ import com.apple.android.music.playback.queue.CatalogPlaybackQueueItemProvider
 import com.apple.android.music.playback.queue.PlaybackQueueInsertionType
 import com.apple.android.music.playback.model.MediaContainerType
 import com.apple.android.music.playback.model.MediaItemType
+import com.apple.android.music.playback.model.MediaPlayerException
 import com.apple.android.music.playback.model.PlaybackQueueMoveTargetType
 import com.apple.android.music.playback.model.PlaybackRepeatMode
 import com.apple.android.music.playback.model.PlaybackShuffleMode
 import com.apple.android.music.playback.model.PlaybackState
 import com.apple.android.music.playback.model.PlayerMediaItem
+import com.apple.android.music.playback.model.PlayerQueueItem
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -101,6 +103,58 @@ class AppleMusicKitModule : Module() {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    // Tells JS the moment the player moves, so a snapshot is read then
+    // instead of at the next poll, up to 750 ms later. That poll is what kept
+    // the play button spinning after the music had started. The body is
+    // empty: JS reads the snapshot itself, through its usual checks.
+    private val playerListener = object : MediaPlayerController.Listener {
+        private fun changed() =
+            this@AppleMusicKitModule.sendEvent(PLAYBACK_STATE_EVENT, emptyMap<String, Any?>())
+
+        override fun onPlaybackStateChanged(
+            controller: MediaPlayerController,
+            previousState: Int,
+            currentState: Int
+        ) = changed()
+
+        override fun onBufferingStateChanged(
+            controller: MediaPlayerController,
+            buffering: Boolean
+        ) = changed()
+
+        override fun onCurrentItemChanged(
+            controller: MediaPlayerController,
+            previousItem: PlayerQueueItem?,
+            currentItem: PlayerQueueItem?
+        ) = changed()
+
+        override fun onPlaybackError(
+            controller: MediaPlayerController,
+            error: MediaPlayerException
+        ) = changed()
+
+        override fun onPlayerStateRestored(controller: MediaPlayerController) {}
+        override fun onPlaybackStateUpdated(controller: MediaPlayerController) {}
+        override fun onItemEnded(
+            controller: MediaPlayerController,
+            item: PlayerQueueItem,
+            endPosition: Long
+        ) {}
+        override fun onMetadataUpdated(controller: MediaPlayerController, item: PlayerQueueItem) {}
+        override fun onPlaybackQueueChanged(
+            controller: MediaPlayerController,
+            items: MutableList<PlayerQueueItem>
+        ) {}
+        override fun onPlaybackQueueItemsAdded(
+            controller: MediaPlayerController,
+            insertionType: Int,
+            containerType: Int,
+            itemType: Int
+        ) {}
+        override fun onPlaybackRepeatModeChanged(controller: MediaPlayerController, mode: Int) {}
+        override fun onPlaybackShuffleModeChanged(controller: MediaPlayerController, mode: Int) {}
+    }
+
     private fun getOrCreatePlayerController(): MediaPlayerController? {
         if (playerController != null) return playerController
 
@@ -144,6 +198,7 @@ class AppleMusicKitModule : Module() {
 
         try {
             playerController = MediaPlayerControllerFactory.createLocalController(context, tokenProvider)
+            playerController?.addListener(playerListener)
             Log.i(TAG, "MediaPlayerController successfully created!")
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to create player controller", e)
@@ -207,8 +262,10 @@ class AppleMusicKitModule : Module() {
 
     override fun definition() = ModuleDefinition {
         Name("AppleMusicKit")
+        Events(PLAYBACK_STATE_EVENT)
         OnDestroy {
             try {
+                playerController?.removeListener(playerListener)
                 playerController?.pause()
                 playerController?.javaClass?.getMethod("release")?.invoke(playerController)
             } catch (e: Exception) {
@@ -1514,6 +1571,9 @@ class AppleMusicKitModule : Module() {
 
     companion object {
         private const val APPLE_MUSIC_REQUEST_CODE = 0xA550
+
+        /** Sent when the player's state, buffering, or current item changes. */
+        private const val PLAYBACK_STATE_EVENT = "onPlaybackStateChange"
 
         /** The store used when the device region has none. */
         private const val FALLBACK_STOREFRONT = "us"

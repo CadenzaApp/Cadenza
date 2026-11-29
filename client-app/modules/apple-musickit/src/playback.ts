@@ -116,12 +116,28 @@ export const Playback: PlaybackApi = {
     seekToTime: (time) => playbackImplementation.seekToTime(time),
 };
 
+/** The native event sent when the player's state, buffering, or track changes. */
+const PLAYBACK_STATE_EVENT = "onPlaybackStateChange";
+
 /** @internal Supplies the native playback implementation. */
 export function configurePlaybackNative(
     nativeModule: PlaybackNativeModule | null,
 ): void {
     nativeEngine = nativeModule;
     playbackImplementation.configureNative(nativeModule);
+    // Android says when its player moves, and a snapshot read then clears the
+    // loading spinner as the music starts rather than at the next poll. It
+    // skips the shared in-flight read, which may have been taken before the
+    // change; native answers reads in order, so this one lands last. iOS
+    // sends nothing and keeps to the poll.
+    nativeModule?.addListener?.(PLAYBACK_STATE_EVENT, () => {
+        if (native !== nativeEngine) return;
+        playbackImplementation
+            .refreshPlaybackSnapshot()
+            .catch((error: unknown) => {
+                console.warn("Failed to refresh playback snapshot:", error);
+            });
+    });
 }
 
 /**
@@ -178,6 +194,11 @@ export interface PlaybackNativeModule {
     readonly queueStartsPlayback?: boolean;
     /** Builds the player ahead of the first play. Android only. */
     preparePlayer?(): Promise<boolean>;
+    /** Native events. Android sends `onPlaybackStateChange`; iOS sends none. */
+    addListener?(
+        eventName: "onPlaybackStateChange",
+        listener: () => void,
+    ): { remove(): void };
     play(): Promise<void>;
     pause(): Promise<void>;
     /** Stops and empties the queue, so the snapshot has no current track. */

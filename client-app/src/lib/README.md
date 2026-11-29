@@ -572,8 +572,10 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
   With Hide explicit content on, every queue drops explicit songs. Only a start song passed with
   `chosenStart` (a tapped row) still plays.
   Searching outward is what makes a queue holding the same song twice work. It polls
-  `refreshPlaybackSnapshot()` every 750ms while the app is foregrounded. This is deliberately
-  not SWR: it is a subscription to continuously changing native state, not a cached read.
+  `refreshPlaybackSnapshot()` every 750ms while the app is foregrounded. On Android the module
+  also reads a snapshot whenever the player's state, buffering, or track changes, so a start or
+  a pause shows without waiting for the poll. This is deliberately not SWR: it is a
+  subscription to continuously changing native state, not a cached read.
 - Queue edits (`moveQueueItem`, `removeQueueItem`, `playQueueItem`, `playNext`) go through one
   internal `mutateQueue`, which moves the mirror first so the list does not lag the drag, then
   applies the native command and rolls the mirror back if it throws. A mirror that disagrees

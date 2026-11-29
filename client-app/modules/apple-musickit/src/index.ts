@@ -38,6 +38,11 @@ export interface AppleMusicKitNativeModule {
     readonly queueStartsPlayback?: boolean;
     /** Android only: builds the player ahead of the first play. */
     preparePlayer?(): Promise<boolean>;
+    /** Android sends `onPlaybackStateChange` when its player moves. */
+    addListener?(
+        eventName: "onPlaybackStateChange",
+        listener: () => void,
+    ): { remove(): void };
     play(): Promise<void>;
     pause(): Promise<void>;
     /** Stops and empties the queue. */

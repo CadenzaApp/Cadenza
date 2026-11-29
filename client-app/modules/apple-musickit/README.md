@@ -36,6 +36,12 @@ Import `Auth`, `MusicKit`, `Playback`, and their public types from
   that engine only; iOS and the preview player still need it.
   `setShuffleMode` returns early when the snapshot already has that mode, since
   Play and Shuffle set it before every queue.
+- Android sends `onPlaybackStateChange`, with no body, when the controller's
+  playback state, buffering, or current item changes, or it hits an error. The
+  module reads a fresh snapshot then, through the same checks as a poll, so the
+  play button stops spinning as the music starts instead of up to 750 ms later.
+  It ignores the event while a JS engine is current. iOS sends none and relies
+  on the poll.
 - `Auth.getSubscription()` says whether the connected account can play full
   songs (`canPlayCatalogContent`). iOS reads `MusicSubscription`; Android cannot
   tell and resolves `{}`.
