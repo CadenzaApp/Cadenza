@@ -463,10 +463,13 @@ export function MusicListItemSkeleton({
     fullBleed = false,
     fullBleedHorizontalPadding = 18,
     compact = false,
+    still = false,
 }: {
     fullBleed?: boolean;
     fullBleedHorizontalPadding?: number;
     compact?: boolean;
+    /** No pulse, for a screen's first frame; see `Skeleton`. */
+    still?: boolean;
 }) {
     const artworkSize = compact ? COMPACT_ARTWORK_SIZE : ARTWORK_SIZE;
     return (
@@ -484,6 +487,7 @@ export function MusicListItemSkeleton({
                 style={{ marginRight: TAG_RAIL_END_MARGIN }}
             >
                 <Skeleton
+                    still={still}
                     className="mr-2 shrink-0 rounded"
                     style={{
                         width: artworkSize,
@@ -492,15 +496,22 @@ export function MusicListItemSkeleton({
                     }}
                 />
                 <View className="flex-1 justify-center gap-1 overflow-hidden">
-                    <Skeleton className="h-4 w-3/4 rounded-sm" />
-                    <Skeleton className="h-3 w-1/2 rounded-sm" />
+                    <Skeleton still={still} className="h-4 w-3/4 rounded-sm" />
+                    <Skeleton still={still} className="h-3 w-1/2 rounded-sm" />
                     <View className="h-4 flex-row gap-1">
-                        <Skeleton className="h-4 w-16 rounded-full" />
-                        <Skeleton className="h-4 w-11 rounded-full" />
+                        <Skeleton
+                            still={still}
+                            className="h-4 w-16 rounded-full"
+                        />
+                        <Skeleton
+                            still={still}
+                            className="h-4 w-11 rounded-full"
+                        />
                     </View>
                 </View>
             </View>
             <Skeleton
+                still={still}
                 className="h-10 w-10 shrink-0 rounded-full"
                 style={{ transform: [{ translateX: MENU_CONTROL_SHIFT }] }}
             />

@@ -341,6 +341,13 @@ append actions to each track's shared options menu; the tag detail uses that to 
 tag. A caller can replace the standard title row, which the tag detail does with `TagPill` and its
 song count. `belowActions` draws under the play row without replacing that header.
 
+On Android a pushed screen does not start its open animation until its first frame is built, so
+`TrackCollectionView` keeps that frame light until the push lands (`useOpenTransitionSettled`):
+the header and still skeleton rows in a plain view, with no `MusicList`, no cover glow, and no
+nebula. Mounting the list, the glow, or pulsing skeletons there made the tap lag. The real list
+then mounts empty and gets its rows a frame later; mounted with rows already in it, FlashList laid
+them out wider than the screen.
+
 `BlendedCover` is a centered squircle cover (continuous corners) over a blurred, enlarged copy of itself that bleeds 56pt
 out past every edge. One SVG mask fades the copy with distance from the cover (a linear ramp per
 side, a radial ramp per corner, same eased stops), so the bleed is a soft rounded square with no
