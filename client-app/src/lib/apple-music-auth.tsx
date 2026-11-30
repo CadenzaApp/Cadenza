@@ -17,6 +17,14 @@ import {
 } from "./apple-music-auth-state";
 import { logHandledError } from "./log";
 
+/**
+ * How the current Apple Music session started: restored from the device at
+ * launch, a sign-in made while the app was open, or a token renewed silently
+ * after Apple rejected the old one. Only a sign-in can be a different Apple
+ * account, which is why the library sync treats it differently.
+ */
+export type AppleMusicSessionOrigin = "restored" | "signed-in" | "refreshed";
+
 type AppleMusicContextType = {
     authResult: AuthResult | null;
     isInitializing: boolean;
@@ -30,6 +38,8 @@ type AppleMusicContextType = {
     hasUserToken: boolean;
     /** Non-secret cache namespace that changes whenever MusicKit auth changes. */
     sessionRevision: number;
+    /** How the current session started, or null with no session. */
+    sessionOrigin: AppleMusicSessionOrigin | null;
     /**
      * Bumped by `refreshLibrary()`. Library reads revalidate in place when it
      * changes, keeping the pages they have. Not part of any cache key.
@@ -95,6 +105,8 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
     const [authResult, setAuthResult] = useState<AuthResult | null>(null);
     const [isInitializing, setIsInitializing] = useState(true);
     const [sessionRevision, setSessionRevision] = useState(0);
+    const [sessionOrigin, setSessionOrigin] =
+        useState<AppleMusicSessionOrigin | null>(null);
     const [libraryRevision, setLibraryRevision] = useState(0);
     const [sessionExpired, setSessionExpired] = useState(false);
 
@@ -138,6 +150,7 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
                     ) {
                         await restoreNativeTokens(savedAuth);
                         setAuthResult(savedAuth);
+                        setSessionOrigin("restored");
                         setSessionRevision((revision) => revision + 1);
                     } else {
                         await clearStoredAuth();
@@ -179,6 +192,11 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
                 await restoreNativeTokens(null);
             }
             setAuthResult(result);
+            setSessionOrigin(
+                result.status === AuthStatus.Authorized && result.userToken
+                    ? "signed-in"
+                    : null,
+            );
             setSessionRevision((revision) => revision + 1);
             // only Apple rejecting a saved token expires a session. a cancel
             // or a denial leaves it as it was: a new user is not "expired",
@@ -222,6 +240,7 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
         authGeneration.beginTransition();
         try {
             setAuthResult(null);
+            setSessionOrigin(null);
             setSessionRevision((revision) => revision + 1);
             setSessionExpired(false);
             await clearStoredAuth();
@@ -248,6 +267,7 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
         function expire() {
             setSessionExpired(true);
             setAuthResult(null);
+            setSessionOrigin(null);
             setSessionRevision((revision) => revision + 1);
             const clearStored = clearStoredAuth().catch((error) =>
                 logHandledError("Failed to clear Apple Music auth", error),
@@ -280,6 +300,7 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
                 await restoreNativeTokens(result);
                 setAuthResult(result);
                 setSessionExpired(false);
+                setSessionOrigin("refreshed");
                 // new cache keys, so every read that failed runs again
                 setSessionRevision((revision) => revision + 1);
                 return true;
@@ -320,6 +341,7 @@ export function AppleMusicProvider({ children }: { children: ReactNode }) {
                 canReadCatalog: !isInitializing,
                 hasUserToken,
                 sessionRevision,
+                sessionOrigin,
                 libraryRevision,
                 refreshLibrary,
                 sessionExpired,

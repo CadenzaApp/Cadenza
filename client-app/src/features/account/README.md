@@ -40,7 +40,9 @@ loads. Username and bio are edited only in account details. Your public page is 
 Edit button (reached from the Social tab's My profile card or View public profile) opens account details.
 
 Sync now calls `useAppleMusicSync().syncNow` from `@/lib/song-init`. It joins the startup sync if
-one is running, then refreshes every library read. "Last synced" is per device and account.
+one is running, and runs however recently the last one finished, while the automatic sync on open
+waits 6 hours after a complete one. It does not refresh the library reads screens hold. "Last
+synced" is per device and account.
 
 Hide explicit content applies in `MusicList`, `CollectionList`, `/queries/results`, and every
 queue. A song the user taps to start still plays.

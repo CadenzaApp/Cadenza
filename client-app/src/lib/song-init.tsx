@@ -20,7 +20,13 @@ import {
     createInitializedSongsStore,
     openInitializedSongsDb,
 } from "./initialized-songs-db";
-import { loadLastSyncedAt, saveLastSyncedAt } from "./last-synced-store";
+import { shouldAutoSync } from "./last-synced";
+import {
+    loadLastFailedSyncAt,
+    loadLastSyncedAt,
+    saveLastFailedSyncAt,
+    saveLastSyncedAt,
+} from "./last-synced-store";
 import { readAppleMusic } from "./apple-music-read";
 import { useEditUserSongs } from "./routes/songs";
 import { LOG_TAG, syncLibrary } from "./song-init-job";
@@ -33,9 +39,11 @@ const SYNC_PARTIAL = "Part of the library could not be read";
 
 type AppleMusicSyncValue = {
     /**
-     * Runs a sync now, or joins the one already running. Afterwards every
-     * cached library read is refetched. Resolves when it is done; failures
-     * land in `error` rather than throwing.
+     * Runs a sync now, or joins the one already running, however recently the
+     * last one finished. Resolves when it is done; failures land in `error`
+     * rather than throwing. It does not refetch the library reads screens
+     * hold: walking the whole library again for them costs as much as the
+     * sync, and the next launch reads it fresh.
      */
     syncNow: () => Promise<void>;
     isSyncing: boolean;
@@ -71,9 +79,14 @@ type SyncRun = {
 
 /**
  * Keeps the backend's copy of the user's library in step with Apple Music.
- * Runs on its own once there is an account and a connected Apple Music
- * session, and starts over if either changes. `useAppleMusicSync().syncNow`
- * runs the same job by hand.
+ * Considers running on its own once per account and Apple Music session, and
+ * does unless this device finished one within the last 6 hours, or one failed
+ * within the last 15 minutes (`last-synced.ts::shouldAutoSync`). Every sync
+ * reads the whole library from Apple, and Apple rate limits the developer
+ * token all of Cadenza shares, so opening the app again should not walk it
+ * again. A session the user just signed into always syncs, since it may be a
+ * different Apple account. `useAppleMusicSync().syncNow` runs the same job by
+ * hand, whenever the last one was.
  *
  * Only one run is ever in flight: a manual sync during an automatic one joins
  * it. Each run shows one task while it works. The work is a walk of Apple
@@ -89,21 +102,29 @@ type SyncRun = {
  */
 export function SongInitProvider({ children }: { children: ReactNode }) {
     const { account } = useAccount();
-    const { sessionRevision, refreshLibrary } = useAppleMusic();
+    const { sessionRevision, sessionOrigin } = useAppleMusic();
     const { editUserSongs } = useEditUserSongs();
     const { startTask, endTaskSuccess, endTaskFail } = useToast();
     const accountId = account?.id;
 
     const [isSyncing, setIsSyncing] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // keyed by account so a switch never shows the last account's stamp
-    const [synced, setSynced] = useState<{
+    // keyed by account so a switch never shows the last account's stamps
+    const [stamps, setStamps] = useState<{
         accountId: string;
-        at: number | null;
+        syncedAt: number | null;
+        failedAt: number | null;
     } | null>(null);
-    const lastSyncedAt =
-        synced && synced.accountId === accountId ? synced.at : null;
+    const accountStamps =
+        stamps && stamps.accountId === accountId ? stamps : null;
+    const stampsLoaded = accountStamps !== null;
+    const lastSyncedAt = accountStamps?.syncedAt ?? null;
+    const lastFailedAt = accountStamps?.failedAt ?? null;
     const currentRun = useRef<SyncRun | null>(null);
+    // the account and session the automatic sync last decided for, so it
+    // decides once per session rather than on every render that changes
+    // startRun
+    const autoDecidedFor = useRef<string | null>(null);
 
     const syncAllowed = useMusicAccess().can("sync");
     const canSync = Boolean(accountId && syncAllowed && MusicKit.isAvailable());
@@ -113,8 +134,11 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         if (!accountId) return;
         let live = true;
         void (async () => {
-            const at = await loadLastSyncedAt(accountId);
-            if (live) setSynced({ accountId, at });
+            const [syncedAt, failedAt] = await Promise.all([
+                loadLastSyncedAt(accountId),
+                loadLastFailedSyncAt(accountId),
+            ]);
+            if (live) setStamps({ accountId, syncedAt, failedAt });
         })();
         return () => {
             live = false;
@@ -123,16 +147,20 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
 
     // Not SWR on purpose: this is a one-off background job that reads only to
     // decide what to write. Nothing it finds is rendered from here.
-    const startRun = useCallback((): SyncRun | null => {
+    // a run for another account or session, or one that lost Apple Music,
+    // must not keep writing. what it already sent stays sent
+    const stopStaleRun = useCallback(() => {
         const running = currentRun.current;
-        if (running && running.owner === owner && canSync) return running;
-        // a run for another account or session, or one that lost Apple
-        // Music, must not keep writing. what it already sent stays sent
-        if (running) {
-            running.cancel();
-            currentRun.current = null;
-            setIsSyncing(false);
-        }
+        if (!running || (running.owner === owner && canSync)) return;
+        running.cancel();
+        currentRun.current = null;
+        setIsSyncing(false);
+    }, [owner, canSync]);
+
+    const startRun = useCallback((): SyncRun | null => {
+        stopStaleRun();
+        const running = currentRun.current;
+        if (running) return running;
         if (!accountId || !canSync) return null;
 
         let taskId: number | null = startTask(SYNC_LABEL);
@@ -154,6 +182,17 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
             },
         };
         currentRun.current = run;
+        // a failed or partial run holds the next automatic one back a while,
+        // so a sync that keeps failing does not run on every open
+        const recordFailure = () => {
+            const failedAt = Date.now();
+            setStamps((current) =>
+                current && current.accountId === accountId
+                    ? { ...current, failedAt }
+                    : current,
+            );
+            void saveLastFailedSyncAt(accountId, failedAt);
+        };
         run.done = (async () => {
             setIsSyncing(true);
             setError(null);
@@ -192,17 +231,23 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
                 // a walk that missed a source did not see the whole library,
                 // so it keeps the old stamp and says so
                 if (!result.complete) {
+                    recordFailure();
                     setError(SYNC_PARTIAL);
                     endTask(SYNC_PARTIAL);
                     return;
                 }
                 const finishedAt = Date.now();
-                setSynced({ accountId, at: finishedAt });
+                setStamps((current) =>
+                    current && current.accountId === accountId
+                        ? { ...current, syncedAt: finishedAt }
+                        : { accountId, syncedAt: finishedAt, failedAt: null },
+                );
                 void saveLastSyncedAt(accountId, finishedAt);
                 endTask();
             } catch (runError) {
                 logHandledError(`${LOG_TAG} the run failed`, runError);
                 if (run.cancelled) return;
+                recordFailure();
                 setError(SYNC_FAILURE);
                 endTask(SYNC_FAILURE);
             } finally {
@@ -218,17 +263,46 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         accountId,
         canSync,
         owner,
+        stopStaleRun,
         editUserSongs,
         startTask,
         endTaskSuccess,
         endTaskFail,
     ]);
 
-    // runs on its own for each account and session. startRun stops a run
-    // that no longer matches, so this effect needs no cleanup of its own
+    // decides once per account and session whether to sync on its own. a
+    // run that no longer matches is stopped either way, so this effect needs
+    // no cleanup of its own
     useEffect(() => {
+        stopStaleRun();
+        // the stamps load after the account does. deciding before they are
+        // in would read "never synced" and walk the library every launch
+        if (!canSync || !stampsLoaded) return;
+        if (autoDecidedFor.current === owner) return;
+        autoDecidedFor.current = owner;
+        const run = shouldAutoSync({
+            now: Date.now(),
+            lastSyncedAt,
+            lastFailedAt,
+            freshSignIn: sessionOrigin === "signed-in",
+        });
+        if (!run) {
+            console.log(
+                `${LOG_TAG} skipped the automatic sync: one ran recently`,
+            );
+            return;
+        }
         startRun();
-    }, [startRun]);
+    }, [
+        stopStaleRun,
+        startRun,
+        canSync,
+        stampsLoaded,
+        owner,
+        lastSyncedAt,
+        lastFailedAt,
+        sessionOrigin,
+    ]);
 
     useEffect(
         () => () => {
@@ -242,11 +316,7 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         const run = startRun();
         if (!run) return;
         await run.done;
-        if (run.cancelled) return;
-        // the run only writes the backend's copy. what the app shows comes
-        // from Apple Music reads, which a manual sync should refetch too
-        refreshLibrary();
-    }, [startRun, refreshLibrary]);
+    }, [startRun]);
 
     const value = useMemo<AppleMusicSyncValue>(
         () => ({ syncNow, isSyncing, lastSyncedAt, error, canSync }),

@@ -575,10 +575,17 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
   means authorized **and** holding a user token. `ensureConnected()` before any playback call.
 - `SongInitProvider` runs after account and Apple Music authorization. It walks the library songs
   and syncs them into the backend's `user_songs`, which is what queries run over. One run at a time, tied to its account and Apple Music session: `syncNow`
-  joins a matching run, and a run for an old account or session is cancelled. After a manual sync,
-  `refreshLibrary()` revalidates mounted library reads in place (same keys, pages kept). It no
-  longer generates default tags: the backend does that lazily, the first time something reads a
-  song's default tags.
+  joins a matching run, and a run for an old account or session is cancelled. It decides once per
+  account and session whether to run on its own (`last-synced.ts::shouldAutoSync`): not within 6
+  hours of a complete sync on this device, nor within 15 minutes of a failed or partial one, since
+  every sync reads the whole library from Apple and Apple rate limits the token all of Cadenza
+  shares. Both stamps are per account on the device (`last-synced-store.ts`). A session the user
+  signed into while the app was open (`sessionOrigin` `"signed-in"` on `useAppleMusic()`) always
+  syncs, since it may be a different Apple account; one restored at launch or renewed silently
+  waits like any other. `syncNow` runs whenever it is asked. A manual sync no longer calls
+  `refreshLibrary()`: that walked the whole library again for the screens' reads. It no longer
+  generates default tags: the backend does that lazily, the first time something reads a song's
+  default tags.
 - `PlaybackProvider` hands the queue to the native player (`playSongQueue`, `appendSongQueue`)
   and mirrors it, since the snapshot reports the current track but not its position in the
   queue. It finds the index by matching the snapshot track against the mirrored list, searching
