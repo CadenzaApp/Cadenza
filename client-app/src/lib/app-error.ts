@@ -89,6 +89,16 @@ export function classifyError(error: unknown): AppError {
         };
     }
 
+    if (isAppleMusicRateLimitError(error)) {
+        return {
+            kind: "apple-music-api",
+            title: "Apple Music is busy",
+            detail: "Apple Music is getting too many requests right now. Try again in a minute.",
+            retryable: true,
+            cause: error,
+        };
+    }
+
     switch (nativeErrorName(error)) {
         case "ERR_APPLE_MUSIC_AUTH":
         case "ERR_MISSING_USER_TOKEN":
@@ -192,9 +202,11 @@ const DROPPED_CONNECTION =
     /network request failed|network connection was lost|internet connection appears to be offline|timed out|NSURLErrorDomain|SocketTimeoutException|UnknownHostException/i;
 
 /**
- * Whether trying the same Apple Music read again could work: Apple failing on
- * its side (5xx), asking us to slow down (429), or the request never getting
- * there. Anything else, like a 404 or a bad token, fails the same way twice.
+ * Whether trying the same Apple Music read again soon could work: Apple
+ * failing on its side (5xx), or the request never getting there. A 429 is not
+ * one: retrying it soon only adds to the count Apple is refusing, so it pauses
+ * every read instead (`isAppleMusicRateLimitError`). Anything else, like a 404
+ * or a bad token, fails the same way twice.
  */
 export function isTransientAppleMusicError(error: unknown): boolean {
     if (typeof error !== "object" || error === null) return false;
@@ -204,5 +216,21 @@ export function isTransientAppleMusicError(error: unknown): boolean {
     }
     if (nativeErrorName(error) !== "ERR_APPLE_MUSIC_API") return false;
     const status = appleMusicStatus(error);
-    return status === null || status >= 500 || status === 429;
+    return status === null || status >= 500;
+}
+
+/**
+ * The code a read throws, without asking Apple, while reads are paused after
+ * a 429. See `apple-music-read.ts`.
+ */
+export const APPLE_MUSIC_PAUSED = "ERR_APPLE_MUSIC_PAUSED";
+
+/**
+ * Whether Apple refused a read for too many requests (429), or the read was
+ * held back because reads are paused after one.
+ */
+export function isAppleMusicRateLimitError(error: unknown): boolean {
+    const name = nativeErrorName(error);
+    if (name === APPLE_MUSIC_PAUSED) return true;
+    return name === "ERR_APPLE_MUSIC_API" && appleMusicStatus(error) === 429;
 }

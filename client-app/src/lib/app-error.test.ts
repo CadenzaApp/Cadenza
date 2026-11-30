@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+    APPLE_MUSIC_PAUSED,
     classifyError,
     isAppleMusicAuthError,
+    isAppleMusicRateLimitError,
     isTransientAppleMusicError,
 } from "./app-error.ts";
 
@@ -95,10 +97,32 @@ function apiError(status: number) {
     );
 }
 
-test("apple failing on its side or throttling is worth a retry", () => {
+test("apple failing on its side is worth a retry", () => {
     assert.equal(isTransientAppleMusicError(apiError(500)), true);
     assert.equal(isTransientAppleMusicError(apiError(503)), true);
-    assert.equal(isTransientAppleMusicError(apiError(429)), true);
+});
+
+test("a 429 is a rate limit, not something to retry soon", () => {
+    assert.equal(isTransientAppleMusicError(apiError(429)), false);
+    assert.equal(isAppleMusicRateLimitError(apiError(429)), true);
+    assert.equal(isAppleMusicRateLimitError(apiError(500)), false);
+    assert.equal(isAppleMusicRateLimitError(apiError(403)), false);
+});
+
+test("a read held back by the pause counts as a rate limit", () => {
+    const paused = Object.assign(
+        new Error(`${APPLE_MUSIC_PAUSED}: Apple Music reads are paused`),
+        { code: APPLE_MUSIC_PAUSED },
+    );
+    assert.equal(isAppleMusicRateLimitError(paused), true);
+    assert.equal(isTransientAppleMusicError(paused), false);
+});
+
+test("a rate limit tells the user Apple Music is busy", () => {
+    const appError = classifyError(apiError(429));
+    assert.equal(appError.kind, "apple-music-api");
+    assert.equal(appError.title, "Apple Music is busy");
+    assert.equal(appError.retryable, true);
 });
 
 test("a dropped connection is worth a retry", () => {

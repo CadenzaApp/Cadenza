@@ -25,7 +25,11 @@ import useSWR, { unstable_serialize, useSWRConfig } from "swr";
 import useSWRImmutable from "swr/immutable";
 import useSWRInfinite from "swr/infinite";
 import { useAppleMusic } from "./apple-music-auth";
-import { readAppleMusic as read } from "./apple-music-read";
+import { isAppleMusicRateLimitError } from "./app-error";
+import {
+    appleMusicPauseRemainingMs,
+    readAppleMusic as read,
+} from "./apple-music-read";
 import { useListeningEvents } from "./listening-events";
 import { collectionRoute, isLibraryId } from "./music-routes";
 import {
@@ -943,7 +947,9 @@ type GroupedStore = {
  * Apple.
  *
  * A failed request is tried again after a pause, three times in all, and
- * then those songs are left out like ones Apple has no entry for.
+ * then those songs are left out like ones Apple has no entry for. A request
+ * Apple refused for too many requests waits for the Apple Music pause to end
+ * instead, and does not count as one of the three.
  */
 export function useGroupedTrackLoader({
     groups,
@@ -1081,6 +1087,7 @@ export function useGroupedTrackLoader({
                     );
                     let fetched = new Map<string, MusicItem>();
                     let failed = false;
+                    let rateLimited = false;
                     if (toFetch.length > 0) {
                         try {
                             fetched = indexTracksById(
@@ -1092,9 +1099,14 @@ export function useGroupedTrackLoader({
                                 error,
                             );
                             failed = true;
+                            rateLimited = isAppleMusicRateLimitError(error);
                         }
                     }
-                    const tries = (attempts.current.get(chunk[0]) ?? 0) + 1;
+                    // a rate limit is no fault of these songs, so it does not
+                    // use up their tries. the chunk waits the pause out below
+                    const tries =
+                        (attempts.current.get(chunk[0]) ?? 0) +
+                        (rateLimited ? 0 : 1);
                     const settle = !failed || tries >= GROUPED_CHUNK_ATTEMPTS;
                     // an answer from a session that has since been replaced is
                     // dropped. the new session asks again
@@ -1129,8 +1141,12 @@ export function useGroupedTrackLoader({
                         }
                     } else {
                         attempts.current.set(chunk[0], tries);
+                        const delay = rateLimited
+                            ? appleMusicPauseRemainingMs() +
+                              GROUPED_RETRY_DELAY_MS
+                            : GROUPED_RETRY_DELAY_MS;
                         await new Promise((resolve) =>
-                            setTimeout(resolve, GROUPED_RETRY_DELAY_MS),
+                            setTimeout(resolve, delay),
                         );
                     }
                     for (const songId of chunk) inFlight.current.delete(songId);

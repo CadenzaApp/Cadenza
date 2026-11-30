@@ -21,46 +21,57 @@ import { MusicListPreferencesProvider } from "@/lib/music-list-preferences";
 import { UserSettingsProvider } from "@/lib/routes/settings";
 import { InterestPlayTracker } from "@/lib/interest-play-tracker";
 import { InterestDecay } from "@/lib/interest-decay";
+import { onErrorRetry } from "@/lib/swr-retry";
+import { SWRConfig } from "swr";
 
 import "../../global.css";
+
+/**
+ * App-wide SWR settings. Only the retry differs from SWR's defaults: a read
+ * Apple refused for too many requests waits for the pause to end
+ * (`swr-retry.ts`).
+ */
+const SWR_CONFIG = { onErrorRetry };
 
 export default function RootLayout() {
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
-            <AccountProvider>
-                <UserSettingsProvider>
-                    <AppleMusicProvider>
-                        <ToastProvider>
-                            <SongInitProvider>
-                                <ListeningEventProvider>
-                                    <ListeningProvider>
-                                        <PlaybackProvider>
-                                            <LiveSessionRunner />
-                                            <AppThemeProvider>
-                                                <MusicListPreferencesProvider>
-                                                    <BottomBarVisibilityProvider>
-                                                        <LibraryCategoriesProvider>
-                                                            <RootStack />
-                                                            <SignOutHandler />
-                                                            <InboxToasts />
-                                                            <PushNotifications />
-                                                            <AppleMusicSessionGuard />
-                                                            <InterestPlayTracker />
-                                                            <InterestDecay />
-                                                            <ToastHost />
-                                                            <PortalHost />
-                                                        </LibraryCategoriesProvider>
-                                                    </BottomBarVisibilityProvider>
-                                                </MusicListPreferencesProvider>
-                                            </AppThemeProvider>
-                                        </PlaybackProvider>
-                                    </ListeningProvider>
-                                </ListeningEventProvider>
-                            </SongInitProvider>
-                        </ToastProvider>
-                    </AppleMusicProvider>
-                </UserSettingsProvider>
-            </AccountProvider>
+            <SWRConfig value={SWR_CONFIG}>
+                <AccountProvider>
+                    <UserSettingsProvider>
+                        <AppleMusicProvider>
+                            <ToastProvider>
+                                <SongInitProvider>
+                                    <ListeningEventProvider>
+                                        <ListeningProvider>
+                                            <PlaybackProvider>
+                                                <LiveSessionRunner />
+                                                <AppThemeProvider>
+                                                    <MusicListPreferencesProvider>
+                                                        <BottomBarVisibilityProvider>
+                                                            <LibraryCategoriesProvider>
+                                                                <RootStack />
+                                                                <SignOutHandler />
+                                                                <InboxToasts />
+                                                                <PushNotifications />
+                                                                <AppleMusicSessionGuard />
+                                                                <InterestPlayTracker />
+                                                                <InterestDecay />
+                                                                <ToastHost />
+                                                                <PortalHost />
+                                                            </LibraryCategoriesProvider>
+                                                        </BottomBarVisibilityProvider>
+                                                    </MusicListPreferencesProvider>
+                                                </AppThemeProvider>
+                                            </PlaybackProvider>
+                                        </ListeningProvider>
+                                    </ListeningEventProvider>
+                                </SongInitProvider>
+                            </ToastProvider>
+                        </AppleMusicProvider>
+                    </UserSettingsProvider>
+                </AccountProvider>
+            </SWRConfig>
         </GestureHandlerRootView>
     );
 }

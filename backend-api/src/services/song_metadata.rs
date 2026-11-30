@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::env;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dotenvy::dotenv;
 use reqwest::{Client, StatusCode, Url};
@@ -24,6 +25,15 @@ pub const MAX_ARTIST_IDS_PER_REQUEST: usize = 25;
 /// Pages of one album's tracks followed past the first, which already holds 300. No real
 /// album gets near this; it stops a `next` link that never ends from looping forever.
 const MAX_EXTRA_TRACK_PAGES: usize = 10;
+
+/// The first pause after Apple answers 429. See [`RateLimitPause`].
+const RATE_LIMIT_FIRST_PAUSE: Duration = Duration::from_secs(60);
+
+/// No pause is longer than this, unless Apple's own `Retry-After` asks for longer.
+const RATE_LIMIT_MAX_PAUSE: Duration = Duration::from_secs(300);
+
+/// Prefix on the lines this service logs.
+const LOG_TAG: &str = "[song-metadata]";
 
 /// Used when `APPLE_MUSIC_STOREFRONT` is unset. Catalog ids and availability differ by
 /// storefront, so this is a guess about where the user is.
@@ -283,6 +293,90 @@ pub struct SongMetadataService {
     storefront: String,
     http_client: Client,
     background: crate::lifecycle::BackgroundTasks,
+    /// Shared by every clone, so a 429 any lookup gets holds back all of them.
+    rate_limit: Arc<RateLimitPause>,
+}
+
+/// One pause for every Apple request this server makes, started when Apple answers 429.
+///
+/// Apple counts requests against the developer token, which this server and every phone
+/// share. A 429 that any lookup gets, a request handler's or a background job's, holds back
+/// every lookup until the pause is over: they fail with `SongMetadataRateLimited` without
+/// asking Apple. The pause is 60 seconds the first time and doubles while Apple keeps refusing,
+/// up to 5 minutes, or Apple's own `Retry-After` when that is longer. The first request that
+/// goes through after a pause sets it back to 60 seconds.
+///
+/// The metadata crawl and the default tag backfill stand down for longer on their own after a
+/// rate limit. This is what keeps the lookups made while handling requests from hitting Apple
+/// in the meantime.
+#[derive(Debug)]
+struct RateLimitPause {
+    state: Mutex<PauseState>,
+}
+
+#[derive(Debug)]
+struct PauseState {
+    paused_until: Option<Instant>,
+    next_pause: Duration,
+}
+
+impl RateLimitPause {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(PauseState {
+                paused_until: None,
+                next_pause: RATE_LIMIT_FIRST_PAUSE,
+            }),
+        }
+    }
+
+    /// The state, even if a thread panicked holding it. It is two plain values, never left
+    /// half written.
+    fn state(&self) -> std::sync::MutexGuard<'_, PauseState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Whether a pause is running at `now`.
+    fn is_paused(&self, now: Instant) -> bool {
+        self.state().paused_until.is_some_and(|until| until > now)
+    }
+
+    /// Starts a pause after a 429 and returns its length. Returns `None`, and changes nothing,
+    /// when a pause is already running: that 429 came from a request sent before it started.
+    fn report_rate_limited(&self, now: Instant, retry_after: Option<Duration>) -> Option<Duration> {
+        let mut state = self.state();
+        if state.paused_until.is_some_and(|until| until > now) {
+            return None;
+        }
+        let pause = state.next_pause.max(retry_after.unwrap_or_default());
+        state.paused_until = Some(now + pause);
+        state.next_pause = (state.next_pause * 2).min(RATE_LIMIT_MAX_PAUSE);
+        Some(pause)
+    }
+
+    /// A request went through, so the next pause starts short again. One that lands during a
+    /// pause was sent before it, and says nothing about whether Apple has stopped refusing.
+    fn report_success(&self, now: Instant) {
+        let mut state = self.state();
+        if state.paused_until.is_some_and(|until| until > now) {
+            return;
+        }
+        state.next_pause = RATE_LIMIT_FIRST_PAUSE;
+    }
+}
+
+/// Apple's `Retry-After`, when it sends one as a number of seconds.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let seconds = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some(Duration::from_secs(seconds))
 }
 
 impl SongMetadataService {
@@ -303,6 +397,7 @@ impl SongMetadataService {
                 .timeout(Duration::from_secs(APPLE_MUSIC_HTTP_TIMEOUT_SECS))
                 .build()
                 .expect("failed to build http client for SongMetadataService"),
+            rate_limit: Arc::new(RateLimitPause::new()),
         }
     }
 
@@ -567,8 +662,14 @@ impl SongMetadataService {
     /// GETs `url` with the developer token and reads the body as `T`.
     ///
     /// A 429 is `SongMetadataRateLimited`, checked before the body, so a caller that runs in
-    /// the background can stand down rather than treat it as a plain failure.
+    /// the background can stand down rather than treat it as a plain failure. It also starts
+    /// the shared [`RateLimitPause`], and while that runs every call returns
+    /// `SongMetadataRateLimited` at once, without asking Apple.
     async fn get_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, CadenzaError> {
+        if self.rate_limit.is_paused(Instant::now()) {
+            return Err(CadenzaError::SongMetadataRateLimited);
+        }
+
         let resp = self
             .http_client
             .get(url)
@@ -581,6 +682,13 @@ impl SongMetadataService {
 
         let status = resp.status();
         if status == StatusCode::TOO_MANY_REQUESTS {
+            let wait = retry_after(resp.headers());
+            if let Some(pause) = self.rate_limit.report_rate_limited(Instant::now(), wait) {
+                eprintln!(
+                    "{LOG_TAG} apple music answered 429, pausing every lookup for {}s",
+                    pause.as_secs()
+                );
+            }
             return Err(CadenzaError::SongMetadataRateLimited);
         }
         if !status.is_success() {
@@ -591,6 +699,7 @@ impl SongMetadataService {
                 body
             )));
         }
+        self.rate_limit.report_success(Instant::now());
 
         resp.json::<T>().await.map_err(|err| {
             CadenzaError::SongMetadataErr(format!(
@@ -849,7 +958,106 @@ mod tests {
             developer_token: "test-token".into(),
             storefront: DEFAULT_STOREFRONT.into(),
             http_client: Client::new(),
+            rate_limit: Arc::new(RateLimitPause::new()),
         }
+    }
+
+    // ----- the rate limit pause, no api calls -----
+
+    #[test]
+    fn no_pause_before_any_429() {
+        let pause = RateLimitPause::new();
+        assert!(!pause.is_paused(Instant::now()));
+    }
+
+    #[test]
+    fn a_429_pauses_for_the_first_pause() {
+        let pause = RateLimitPause::new();
+        let start = Instant::now();
+        assert_eq!(
+            pause.report_rate_limited(start, None),
+            Some(RATE_LIMIT_FIRST_PAUSE)
+        );
+        assert!(pause.is_paused(start + Duration::from_secs(59)));
+        assert!(!pause.is_paused(start + RATE_LIMIT_FIRST_PAUSE));
+    }
+
+    #[test]
+    fn a_429_during_a_pause_changes_nothing() {
+        let pause = RateLimitPause::new();
+        let start = Instant::now();
+        pause.report_rate_limited(start, None);
+        assert_eq!(
+            pause.report_rate_limited(start + Duration::from_secs(5), None),
+            None
+        );
+        assert!(!pause.is_paused(start + RATE_LIMIT_FIRST_PAUSE));
+    }
+
+    #[test]
+    fn each_429_after_a_pause_doubles_the_next_up_to_the_cap() {
+        let pause = RateLimitPause::new();
+        let mut now = Instant::now();
+        let mut pauses = Vec::new();
+        for _ in 0..5 {
+            let length = pause.report_rate_limited(now, None).expect("not paused");
+            pauses.push(length.as_secs());
+            now += length;
+        }
+        assert_eq!(pauses, vec![60, 120, 240, 300, 300]);
+    }
+
+    #[test]
+    fn a_request_that_goes_through_resets_the_next_pause() {
+        let pause = RateLimitPause::new();
+        let mut now = Instant::now();
+        now += pause.report_rate_limited(now, None).unwrap();
+        now += pause.report_rate_limited(now, None).unwrap();
+        pause.report_success(now);
+        assert_eq!(
+            pause.report_rate_limited(now, None),
+            Some(RATE_LIMIT_FIRST_PAUSE)
+        );
+    }
+
+    #[test]
+    fn a_request_that_lands_during_a_pause_does_not_reset_it() {
+        let pause = RateLimitPause::new();
+        let start = Instant::now();
+        pause.report_rate_limited(start, None);
+        pause.report_success(start + Duration::from_secs(1));
+        let next = pause.report_rate_limited(start + RATE_LIMIT_FIRST_PAUSE, None);
+        assert_eq!(next, Some(RATE_LIMIT_FIRST_PAUSE * 2));
+    }
+
+    #[test]
+    fn apples_retry_after_wins_when_longer() {
+        let pause = RateLimitPause::new();
+        let start = Instant::now();
+        let asked = Duration::from_secs(900);
+        assert_eq!(pause.report_rate_limited(start, Some(asked)), Some(asked));
+    }
+
+    #[test]
+    fn reads_retry_after_seconds_only() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after(&headers), None);
+        headers.insert(reqwest::header::RETRY_AFTER, "120".parse().unwrap());
+        assert_eq!(retry_after(&headers), Some(Duration::from_secs(120)));
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            "Wed, 21 Oct 2015 07:28:00 GMT".parse().unwrap(),
+        );
+        assert_eq!(retry_after(&headers), None);
+    }
+
+    #[tokio::test]
+    async fn a_paused_service_answers_rate_limited_without_asking_apple() {
+        let service = offline_service();
+        service.rate_limit.report_rate_limited(Instant::now(), None);
+        // the token is fake, so reaching apple would come back as a plain error, not this
+        let result = service.get_songs_metadata(&["1".to_owned()]).await;
+        assert!(matches!(result, Err(CadenzaError::SongMetadataRateLimited)));
     }
 
     #[tokio::test]

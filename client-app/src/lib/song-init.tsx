@@ -163,8 +163,16 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
                 // the store is bound to the account this run is for
                 const store = createInitializedSongsStore(db, accountId);
                 const result = await syncLibrary({
+                    // a background walk sits out a rate limit pause and
+                    // carries on, rather than failing and walking again later
                     getLibrarySongs: (options) =>
-                        readAppleMusic(() => MusicKit.getLibrarySongs(options)),
+                        readAppleMusic(
+                            () => MusicKit.getLibrarySongs(options),
+                            {
+                                whenPaused: "wait",
+                                isCancelled: () => run.cancelled,
+                            },
+                        ),
                     store,
                     editUserSongs: (payload) => editUserSongs(payload),
                     now: () => Date.now(),
