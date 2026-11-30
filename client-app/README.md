@@ -64,7 +64,6 @@ The rules, the cache key shape, and how to add an endpoint are in
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `EXPO_PUBLIC_BACKEND_API_URL`          | Backend base URL used by `src/lib/backend.ts`, including an HTTPS deployment URL. Falls back to `http://localhost:3000`. |
 | `EXPO_PUBLIC_MUSICKIT_DEVELOPER_TOKEN` | Apple Music developer token. Required for real playback.                                                                 |
-| `EXPO_PUBLIC_MOCK_MUSICKIT`            | Set to `1` for fixture data and no audio, so you can work without an Apple Music subscription.                           |
 | `APPLE_BUNDLE_ID`                      | Overrides `ios.bundleIdentifier` in `app.config.js`. Defaults to `com.cadenza.cs4000`.                                   |
 | `APPLE_TEAM_ID`                        | Overrides `ios.appleTeamId`. Leave unset and Xcode resolves the team from the signed-in account on first GUI build.      |
 

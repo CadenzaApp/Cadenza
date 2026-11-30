@@ -50,6 +50,8 @@ type BlendedCoverProps = {
     fallback?: ReactNode;
     /** Make the cover what a native zoom from a tile grows into. */
     zoomTarget?: boolean;
+    /** False leaves out the bleed, which is costly to build. Defaults to true. */
+    glow?: boolean;
 };
 
 /**
@@ -66,6 +68,7 @@ export const BlendedCover = memo(function BlendedCover({
     size,
     fallback = null,
     zoomTarget = false,
+    glow = true,
 }: BlendedCoverProps) {
     const square = { width: size, height: size };
     // continuous corners, so the rounding is a squircle, not a quarter circle
@@ -83,7 +86,9 @@ export const BlendedCover = memo(function BlendedCover({
 
     return (
         <View style={square}>
-            {uri ? <Glow uri={placeholderUri ?? uri} size={size} /> : null}
+            {uri && glow ? (
+                <Glow uri={placeholderUri ?? uri} size={size} />
+            ) : null}
             {zoomTarget ? (
                 <Link.AppleZoomTarget>
                     <View collapsable={false}>{cover}</View>

@@ -172,7 +172,9 @@ export const TagFadeRail = memo(function TagFadeRail({
         <View
             // The negative margin preserves the row's exact layout while the
             // vertical content padding gives the ScrollView a real, larger
-            // native touch surface above and below the visible pills.
+            // native touch surface above and below the visible pills. Below
+            // them it only works as far as the row's own views reach; see
+            // `REACH_ROW_BOTTOM` in music-list-item.tsx.
             style={{
                 alignSelf: "stretch",
                 marginVertical: -TAG_RAIL_TOUCH_INSET,

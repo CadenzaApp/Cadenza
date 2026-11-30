@@ -3,14 +3,7 @@ import type { MusicItem } from "@apple-musickit";
 import { useIsFocused, useTheme } from "expo-router/react-navigation";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import {
-    Platform,
-    StyleSheet,
-    View,
-    type ColorValue,
-    type StyleProp,
-    type ViewStyle,
-} from "react-native";
+import { Platform, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
     Extrapolation,
     interpolate,
@@ -31,13 +24,13 @@ import {
     type MusicListSections,
     type MusicListTrackAction,
 } from "@/components/custom/music-list";
+import { MusicListItemSkeleton } from "@/components/custom/music-list/music-list-item";
 import { ArtworkMosaic } from "@/components/custom/artwork-mosaic";
 import { BlendedCover, COVER_BLEED } from "@/components/custom/blended-cover";
 import { ModalPopup } from "@/components/custom/modal-popup";
 import { Button } from "@/components/ui/button";
 import { GlassIconButton } from "@/components/ui/glass-icon-button";
 import { NebulaBackdrop } from "@/components/ui/nebula-backdrop";
-import { RemoteArtwork } from "@/components/ui/remote-artwork";
 import { Text } from "@/components/ui/text";
 import { useArtworkNebulaColors } from "@/lib/artwork-color";
 import { usePlaybackCommands } from "@/lib/playback";
@@ -257,7 +250,21 @@ export function TrackCollectionView({
         singleCover ? [artworkPlaceholderUrl ?? singleCover] : artworkUrls,
         backgroundColor,
     );
-    const nebulaColors = nebulaColorsOverride ?? sampledColors;
+    // Android builds this screen's whole first frame before the push starts,
+    // so the costly decoration (the cover's masked glow and the nebula) waits
+    // for the push to land. The nebula fades in on its own.
+    const deferDecoration = Platform.OS === "android" && !settled;
+    // The real list mounts empty and gets its rows one render later. Mounted
+    // with rows already in it, FlashList laid them out wider than the screen.
+    const [listMounted, setListMounted] = useState(false);
+    useEffect(() => {
+        if (deferDecoration || listMounted) return;
+        const frame = requestAnimationFrame(() => setListMounted(true));
+        return () => cancelAnimationFrame(frame);
+    }, [deferDecoration, listMounted]);
+    const nebulaColors = deferDecoration
+        ? NO_COLORS
+        : (nebulaColorsOverride ?? sampledColors);
     const actionsDisabled = tracks.length === 0 || isLoading;
     const onScroll = useAnimatedScrollHandler((event) => {
         scrollY.set(Math.max(0, event.contentOffset.y));
@@ -279,29 +286,6 @@ export function TrackCollectionView({
                 : arrangement,
         [arrangement, backControl],
     );
-
-    // pushed open draws the tint, the small cover, and the title until the
-    // transition ends. iOS keeps the full hero: the zoom needs its target.
-    if (Platform.OS === "android" && !settled) {
-        return (
-            <OpeningFrame
-                title={title}
-                titleIcon={titleIcon}
-                titleContent={titleContent}
-                subtitle={subtitle}
-                coverUrl={artworkPlaceholderUrl || singleCover}
-                backgroundColor={backgroundColor}
-                backControl={backControl}
-                paddingTop={
-                    32 +
-                    (respectTopSafeArea ? insets.top : 0) +
-                    (singleCover ? COVER_BLEED / 2 : 0)
-                }
-                iconColor={colors.text}
-                containerStyle={containerStyle}
-            />
-        );
-    }
 
     function playAll() {
         const command = onPlay ? onPlay() : playQueue({ tracks });
@@ -464,6 +448,7 @@ export function TrackCollectionView({
                             placeholderUri={artworkPlaceholderUrl}
                             size={ARTWORK_SIZE}
                             zoomTarget
+                            glow={!deferDecoration}
                         />
                     </Animated.View>
                 ) : (
@@ -493,30 +478,52 @@ export function TrackCollectionView({
     return (
         <View className="flex-1 bg-background" style={containerStyle}>
             <NebulaBackdrop colors={nebulaColors} layout="full" />
-            <MusicList
-                // held back until the open animation ends; the rows
-                // are ready by then, so they appear as it lands
-                tracks={settled && !listOverlay ? tracks : NO_TRACKS}
-                isLoading={(isLoading || !settled) && !listOverlay}
-                emptyContent={listOverlay ?? undefined}
-                highlightTrackId={highlightTrackId}
-                pagination={pagination}
-                arrangement={cornerArrangement}
-                sections={sections}
-                anticipatedTrackCount={anticipatedTrackCount}
-                header={listHeader}
-                footer={footer}
-                onContentSizeChange={onContentSizeChange}
-                removeClippedSubviews={removeClippedSubviews}
-                onScroll={onScroll}
-                multiSelect={multiSelect}
-                trackMenuActions={trackMenuActions}
-                showTags={showTags}
-                mostRelevantTags={mostRelevantTags}
-                activityTagIds={activityTagIds}
-                onTrackPressOverride={onTrackPressOverride}
-                fullBleedRows
-            />
+            {deferDecoration ? (
+                // Mounting the list (FlashList, its gestures, its skeleton
+                // rows) in the first frame held the push back. Until it
+                // lands, the same header over plain rows stands in for it.
+                <View className="flex-1 overflow-hidden">
+                    {listHeader}
+                    {OPENING_ROWS.map((index) => (
+                        <MusicListItemSkeleton
+                            key={index}
+                            fullBleed
+                            fullBleedHorizontalPadding={18}
+                        />
+                    ))}
+                </View>
+            ) : (
+                <MusicList
+                    // held back until the open animation ends; the rows
+                    // are ready by then, so they appear as it lands
+                    tracks={
+                        settled && listMounted && !listOverlay
+                            ? tracks
+                            : NO_TRACKS
+                    }
+                    isLoading={
+                        (isLoading || !settled || !listMounted) && !listOverlay
+                    }
+                    emptyContent={listOverlay ?? undefined}
+                    highlightTrackId={highlightTrackId}
+                    pagination={pagination}
+                    arrangement={cornerArrangement}
+                    sections={sections}
+                    anticipatedTrackCount={anticipatedTrackCount}
+                    header={listHeader}
+                    footer={footer}
+                    onContentSizeChange={onContentSizeChange}
+                    removeClippedSubviews={removeClippedSubviews}
+                    onScroll={onScroll}
+                    multiSelect={multiSelect}
+                    trackMenuActions={trackMenuActions}
+                    showTags={showTags}
+                    mostRelevantTags={mostRelevantTags}
+                    activityTagIds={activityTagIds}
+                    onTrackPressOverride={onTrackPressOverride}
+                    fullBleedRows
+                />
+            )}
 
             {backControl}
 
@@ -557,78 +564,6 @@ export function TrackCollectionView({
 
 /** Stable, so the held-back list does not get a new array each render. */
 const NO_TRACKS: MusicItem[] = [];
-
-/**
- * What a pushed Android screen shows while its open animation runs. The real
- * hero replaces it once the fade has finished.
- */
-function OpeningFrame({
-    title,
-    titleIcon,
-    titleContent,
-    subtitle,
-    coverUrl,
-    backgroundColor,
-    backControl,
-    paddingTop,
-    iconColor,
-    containerStyle,
-}: {
-    title: string;
-    titleIcon?: ComponentProps<typeof Ionicons>["name"];
-    titleContent?: ReactNode;
-    subtitle?: string;
-    coverUrl?: string | null;
-    backgroundColor?: string | null;
-    backControl?: ReactNode;
-    paddingTop: number;
-    iconColor: ColorValue;
-    containerStyle?: StyleProp<ViewStyle>;
-}) {
-    return (
-        <View className="flex-1 bg-background" style={containerStyle}>
-            {backgroundColor ? (
-                <View
-                    pointerEvents="none"
-                    style={[StyleSheet.absoluteFill, { backgroundColor }]}
-                />
-            ) : null}
-            <View className="items-center px-4" style={{ paddingTop }}>
-                {coverUrl ? (
-                    <RemoteArtwork url={coverUrl} style={OPENING_COVER} />
-                ) : null}
-                {titleContent ? (
-                    <View className="mt-4">{titleContent}</View>
-                ) : (
-                    <View className="mt-4 flex-row items-center justify-center gap-2">
-                        {titleIcon ? (
-                            <Ionicons
-                                name={titleIcon}
-                                size={24}
-                                color={iconColor}
-                                accessibilityElementsHidden
-                                importantForAccessibility="no"
-                            />
-                        ) : null}
-                        <Text className="text-center text-2xl font-bold">
-                            {title}
-                        </Text>
-                    </View>
-                )}
-                {subtitle ? (
-                    <Text className="mt-1 text-center text-base text-muted-foreground">
-                        {subtitle}
-                    </Text>
-                ) : null}
-            </View>
-            {backControl}
-        </View>
-    );
-}
-
-const OPENING_COVER = {
-    width: ARTWORK_SIZE,
-    height: ARTWORK_SIZE,
-    borderRadius: ARTWORK_SIZE * 0.14,
-    borderCurve: "continuous",
-} as const;
+const NO_COLORS: readonly string[] = [];
+/** Stand-in rows under the header while the push runs; enough to fill a phone. */
+const OPENING_ROWS = [0, 1, 2, 3, 4, 5, 6, 7];

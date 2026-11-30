@@ -26,7 +26,7 @@ a metadata copy for queries, analytics and the assistant.
 | --- | --- |
 | `backend-api/` | Rust api. axum 0.8, SeaORM 2.0, Supabase postgres, Supabase JWT auth. |
 | `client-app/` | Expo / React Native app. expo-router, nativewind, SWR. |
-| `client-app/modules/apple-musickit/` | Local native Expo module wrapping Apple MusicKit (Swift + Kotlin), with a mock mode for development without a subscription. |
+| `client-app/modules/apple-musickit/` | Local native Expo module wrapping Apple MusicKit (Swift + Kotlin). |
 | `.githooks/` | Versioned Git hooks, including the pre-push formatting check. |
 
 ## Running it

@@ -14,11 +14,13 @@ import com.apple.android.music.playback.queue.CatalogPlaybackQueueItemProvider
 import com.apple.android.music.playback.queue.PlaybackQueueInsertionType
 import com.apple.android.music.playback.model.MediaContainerType
 import com.apple.android.music.playback.model.MediaItemType
+import com.apple.android.music.playback.model.MediaPlayerException
 import com.apple.android.music.playback.model.PlaybackQueueMoveTargetType
 import com.apple.android.music.playback.model.PlaybackRepeatMode
 import com.apple.android.music.playback.model.PlaybackShuffleMode
 import com.apple.android.music.playback.model.PlaybackState
 import com.apple.android.music.playback.model.PlayerMediaItem
+import com.apple.android.music.playback.model.PlayerQueueItem
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -55,9 +57,33 @@ class AppleMusicKitModule : Module() {
     private var playerController: MediaPlayerController? = null
 
     // the controller cannot empty its queue, so after `stop` the snapshot
-    // hides the item it keeps until a new queue is prepared
-    private var stopped = false
-    private var isNativeLoaded = false
+    // hides the item it keeps until a new queue is prepared. true from the
+    // start too: `preparePlayer` builds the controller before anything of
+    // ours is queued
+    private var stopped = true
+
+    // Loaded once, by whichever thread asks first. `lazy` is synchronized, so
+    // a command on the main thread waits for a `preparePlayer` still loading.
+    // A failure is not retried: the only cause is a device the SDK cannot run on.
+    private val nativeLibrariesLoaded: Boolean by lazy {
+        // Disable JavaCPP's memory guard. It compares the whole process RSS
+        // to 2x the Java heap limit and throws OutOfMemoryError past it,
+        // e.g. on skip. It reads these once, when org.bytedeco.javacpp.Pointer
+        // initializes, and loading appleMusicSDK does that from JNI_OnLoad.
+        // So they must be set before loadLibrary, or they are ignored.
+        System.setProperty("org.bytedeco.javacpp.maxphysicalbytes", "0")
+        System.setProperty("org.bytedeco.javacpp.maxbytes", "0")
+
+        try {
+            System.loadLibrary("c++_shared")
+            System.loadLibrary("appleMusicSDK")
+            Log.i(TAG, "Native C++ libraries loaded successfully.")
+            true
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to load native Apple Music libraries.", e)
+            false
+        }
+    }
 
     // Expo's default async queue is one thread. A read that ran there held
     // every other Apple Music read until the response was downloaded and
@@ -77,6 +103,58 @@ class AppleMusicKitModule : Module() {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    // Tells JS the moment the player moves, so a snapshot is read then
+    // instead of at the next poll, up to 750 ms later. That poll is what kept
+    // the play button spinning after the music had started. The body is
+    // empty: JS reads the snapshot itself, through its usual checks.
+    private val playerListener = object : MediaPlayerController.Listener {
+        private fun changed() =
+            this@AppleMusicKitModule.sendEvent(PLAYBACK_STATE_EVENT, emptyMap<String, Any?>())
+
+        override fun onPlaybackStateChanged(
+            controller: MediaPlayerController,
+            previousState: Int,
+            currentState: Int
+        ) = changed()
+
+        override fun onBufferingStateChanged(
+            controller: MediaPlayerController,
+            buffering: Boolean
+        ) = changed()
+
+        override fun onCurrentItemChanged(
+            controller: MediaPlayerController,
+            previousItem: PlayerQueueItem?,
+            currentItem: PlayerQueueItem?
+        ) = changed()
+
+        override fun onPlaybackError(
+            controller: MediaPlayerController,
+            error: MediaPlayerException
+        ) = changed()
+
+        override fun onPlayerStateRestored(controller: MediaPlayerController) {}
+        override fun onPlaybackStateUpdated(controller: MediaPlayerController) {}
+        override fun onItemEnded(
+            controller: MediaPlayerController,
+            item: PlayerQueueItem,
+            endPosition: Long
+        ) {}
+        override fun onMetadataUpdated(controller: MediaPlayerController, item: PlayerQueueItem) {}
+        override fun onPlaybackQueueChanged(
+            controller: MediaPlayerController,
+            items: MutableList<PlayerQueueItem>
+        ) {}
+        override fun onPlaybackQueueItemsAdded(
+            controller: MediaPlayerController,
+            insertionType: Int,
+            containerType: Int,
+            itemType: Int
+        ) {}
+        override fun onPlaybackRepeatModeChanged(controller: MediaPlayerController, mode: Int) {}
+        override fun onPlaybackShuffleModeChanged(controller: MediaPlayerController, mode: Int) {}
+    }
+
     private fun getOrCreatePlayerController(): MediaPlayerController? {
         if (playerController != null) return playerController
 
@@ -87,26 +165,8 @@ class AppleMusicKitModule : Module() {
             return null
         }
 
-        // LOAD THE NATIVE C++ LIBRARIES BEFORE INITIALIZING THE SDK
-        if (!isNativeLoaded) {
-            // Disable JavaCPP's memory guard. It compares the whole process RSS
-            // to 2x the Java heap limit and throws OutOfMemoryError past it,
-            // e.g. on skip. It reads these once, when org.bytedeco.javacpp.Pointer
-            // initializes, and loading appleMusicSDK does that from JNI_OnLoad.
-            // So they must be set before loadLibrary, or they are ignored.
-            System.setProperty("org.bytedeco.javacpp.maxphysicalbytes", "0")
-            System.setProperty("org.bytedeco.javacpp.maxbytes", "0")
-
-            try {
-                System.loadLibrary("c++_shared")
-                System.loadLibrary("appleMusicSDK")
-                isNativeLoaded = true
-                Log.i(TAG, "Native C++ libraries loaded successfully.")
-            } catch (e: Throwable) {
-                Log.e(TAG, "Failed to load native Apple Music libraries.", e)
-                return null
-            }
-        }
+        // the SDK needs its native libraries before the controller exists
+        if (!nativeLibrariesLoaded) return null
 
         val tokenProvider = object : TokenProvider {
             override fun getDeveloperToken(): String {
@@ -138,6 +198,7 @@ class AppleMusicKitModule : Module() {
 
         try {
             playerController = MediaPlayerControllerFactory.createLocalController(context, tokenProvider)
+            playerController?.addListener(playerListener)
             Log.i(TAG, "MediaPlayerController successfully created!")
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to create player controller", e)
@@ -201,8 +262,10 @@ class AppleMusicKitModule : Module() {
 
     override fun definition() = ModuleDefinition {
         Name("AppleMusicKit")
+        Events(PLAYBACK_STATE_EVENT)
         OnDestroy {
             try {
+                playerController?.removeListener(playerListener)
                 playerController?.pause()
                 playerController?.javaClass?.getMethod("release")?.invoke(playerController)
             } catch (e: Exception) {
@@ -306,6 +369,25 @@ class AppleMusicKitModule : Module() {
                 )
             }
         }
+
+        // the queue commands below prepare with play-when-ready on, so they
+        // start playing themselves and need no `play` after them
+        Constant("queueStartsPlayback") { true }
+
+        // Builds the controller ahead of the first play, which otherwise pays
+        // for it. Call it only once the tokens are set, since the controller
+        // depends on them. The libraries load on this pool rather than the
+        // main thread; only the controller is built there. Resolves whether
+        // the player exists.
+        AsyncFunction("preparePlayer") { promise: Promise ->
+            if (!nativeLibrariesLoaded) {
+                promise.resolve(false)
+                return@AsyncFunction
+            }
+            Handler(Looper.getMainLooper()).post {
+                promise.resolve(getOrCreatePlayerController() != null)
+            }
+        }.runOnQueue(apiScope)
 
         AsyncFunction("play") { promise: Promise ->
             Handler(Looper.getMainLooper()).post {
@@ -1489,6 +1571,9 @@ class AppleMusicKitModule : Module() {
 
     companion object {
         private const val APPLE_MUSIC_REQUEST_CODE = 0xA550
+
+        /** Sent when the player's state, buffering, or current item changes. */
+        private const val PLAYBACK_STATE_EVENT = "onPlaybackStateChange"
 
         /** The store used when the device region has none. */
         private const val FALLBACK_STOREFRONT = "us"

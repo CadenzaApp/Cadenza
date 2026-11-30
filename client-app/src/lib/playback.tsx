@@ -346,6 +346,17 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         if (engine === null) return;
         previewPlayer ??= createPreviewPlayer();
         setPlaybackEngine(engine === "native" ? null : previewPlayer);
+        // full playback means a connected session, whose tokens native
+        // already holds, so the player is built now rather than on the first
+        // play, which would wait for it
+        if (engine === "native") {
+            Playback.preparePlayer().catch((error: unknown) =>
+                logHandledError(
+                    "Could not prepare the Apple Music player",
+                    error,
+                ),
+            );
+        }
     }, [engine]);
     const previousAccountId = useRef(accountId);
     useEffect(() => {

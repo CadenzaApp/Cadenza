@@ -23,7 +23,6 @@ import type {
 import { Auth, configureAuthNative } from "./auth";
 import { MusicKit, configureLibraryNative } from "./library";
 import { Playback, configurePlaybackNative } from "./playback";
-import { createMockNativeModule } from "./mock-native-module";
 
 export { Auth, MusicKit, Playback };
 export { setPlaybackEngine } from "./playback";
@@ -35,6 +34,15 @@ export interface AppleMusicKitNativeModule {
     refreshUserToken(developerToken: string): Promise<AuthResult>;
     getSubscription(): Promise<AppleMusicSubscription>;
     setTokens(developerToken: string, userToken: string | null): Promise<void>;
+    /** Android only: the queue commands start playing on their own. */
+    readonly queueStartsPlayback?: boolean;
+    /** Android only: builds the player ahead of the first play. */
+    preparePlayer?(): Promise<boolean>;
+    /** Android sends `onPlaybackStateChange` when its player moves. */
+    addListener?(
+        eventName: "onPlaybackStateChange",
+        listener: () => void,
+    ): { remove(): void };
     play(): Promise<void>;
     pause(): Promise<void>;
     /** Stops and empties the queue. */
@@ -127,17 +135,8 @@ export interface AppleMusicKitNativeModule {
     getRecommendations(): Promise<MusicRecommendation[]>;
 }
 
-// Set EXPO_PUBLIC_MOCK_MUSICKIT=1 to answer from ./mock-native instead of the
-// real module, for frontend work without a native build or a subscription.
-const useMockData = process.env.EXPO_PUBLIC_MOCK_MUSICKIT === "1";
-
-if (useMockData) {
-    console.warn("AppleMusicKit: using mock data, no audio will play.");
-}
-
-const native: AppleMusicKitNativeModule | null = useMockData
-    ? createMockNativeModule()
-    : requireOptionalNativeModule<AppleMusicKitNativeModule>("AppleMusicKit");
+const native =
+    requireOptionalNativeModule<AppleMusicKitNativeModule>("AppleMusicKit");
 
 configureAuthNative(native);
 configureLibraryNative(native);

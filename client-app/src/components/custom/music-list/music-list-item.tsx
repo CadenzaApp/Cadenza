@@ -80,6 +80,23 @@ export const MUSIC_LIST_ITEM_HEIGHT = {
     compact: COMPACT_ARTWORK_SIZE + 2 * COMPACT_ROW_VERTICAL_PADDING,
 } as const;
 
+/**
+ * Stretches a view down into the row's bottom padding and takes it back with
+ * a negative margin, so nothing moves. Android only gives a touch to a view
+ * that lies inside every one of its parents, so each view around the tag rail
+ * needs this for the rail's touch band under its pills to work.
+ */
+const REACH_ROW_BOTTOM = {
+    regular: {
+        paddingBottom: REGULAR_ROW_VERTICAL_PADDING,
+        marginBottom: -REGULAR_ROW_VERTICAL_PADDING,
+    },
+    compact: {
+        paddingBottom: COMPACT_ROW_VERTICAL_PADDING,
+        marginBottom: -COMPACT_ROW_VERTICAL_PADDING,
+    },
+} as const;
+
 export const MusicListItem = memo(function MusicListItem({
     item,
     tags,
@@ -113,6 +130,7 @@ export const MusicListItem = memo(function MusicListItem({
         [activityTags, activityTagIds],
     );
     const selectionColor = hexWithAlpha(theme.foreground, 0.12);
+    const reachRowBottom = REACH_ROW_BOTTOM[compact ? "compact" : "regular"];
     const animatedRowStyle = useAnimatedStyle(
         () => ({
             backgroundColor: withTiming(
@@ -243,10 +261,18 @@ export const MusicListItem = memo(function MusicListItem({
             <Animated.View
                 pointerEvents="box-none"
                 className="flex-1"
-                style={animatedContentStyle}
+                style={[reachRowBottom, animatedContentStyle]}
             >
                 <View
                     pointerEvents="box-none"
+                    // always a native view. Otherwise the press dim below
+                    // turns it from a flattened view into a real one on press
+                    // in and back on press out, and each time React Native
+                    // moves the tag rail to a new native parent. Android
+                    // cancels the touch of a view taken out of its parent, so
+                    // the rail stopped scrolling mid drag and its tap could
+                    // fire instead
+                    collapsable={false}
                     className="flex-1 flex-row items-center"
                     style={[
                         {
@@ -254,6 +280,7 @@ export const MusicListItem = memo(function MusicListItem({
                                 ? 12
                                 : TAG_RAIL_END_MARGIN,
                         },
+                        reachRowBottom,
                         rowPressed ? { opacity: 0.85 } : undefined,
                     ]}
                 >
@@ -377,7 +404,10 @@ const MusicListItemVisuals = memo(function MusicListItemVisuals({
             <View
                 pointerEvents="box-none"
                 className="flex-1 flex-col justify-center overflow-hidden"
-                style={hasTags ? WITH_TAGS_STYLE : WITHOUT_TAGS_STYLE}
+                style={[
+                    hasTags ? WITH_TAGS_STYLE : WITHOUT_TAGS_STYLE,
+                    REACH_ROW_BOTTOM[compact ? "compact" : "regular"],
+                ]}
             >
                 <TrackTitle title={item.title} artistName={item.artistName} />
 
