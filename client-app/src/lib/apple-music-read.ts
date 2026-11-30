@@ -24,8 +24,11 @@ const READ_RETRY: RetryPolicy = {
 /** The pause every read on this phone shares. See `apple-music-pause.ts`. */
 const pause = createReadPause(APPLE_MUSIC_PAUSE);
 
-/** Pauses a `wait` read sits through before it gives up and throws. */
-const MAX_PAUSES_WAITED = 4;
+/**
+ * Pauses a `wait` read sits through before it gives up and throws. Five
+ * pauses, 15 seconds doubling, is just under 8 minutes in all.
+ */
+const MAX_PAUSES_WAITED = 5;
 
 /** How often a `wait` read checks `isCancelled` while it sits out a pause. */
 const PAUSE_CHECK_MS = 1_000;
@@ -60,7 +63,7 @@ export type ReadAppleMusicOptions = {
  *   backoff. These used to surface on the first try, like the 500 Recently
  *   Added sometimes gets on opening Library.
  * - Apple refusing for too many requests (429): not retried. It pauses every
- *   read on this phone instead, 30 seconds at first and longer while Apple
+ *   read on this phone instead, 15 seconds at first and longer while Apple
  *   keeps refusing (`apple-music-pause.ts`). What happens to this read is
  *   `whenPaused`.
  * - Apple rejecting the credentials: retried once. That covers the races a

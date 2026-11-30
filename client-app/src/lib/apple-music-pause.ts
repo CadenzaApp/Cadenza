@@ -4,9 +4,9 @@
  *
  * Apple counts requests against Cadenza's developer token, which every phone
  * and the backend share. Retrying a 429 straight away only adds to the count,
- * so a 429 pauses every read instead: 30 seconds the first time, doubling
+ * so a 429 pauses every read instead: 15 seconds the first time, doubling
  * while Apple keeps refusing, up to 5 minutes. The first read that goes
- * through after a pause sets it back to 30 seconds.
+ * through after a pause sets it back to 15 seconds.
  */
 
 export type PausePolicy = {
@@ -17,7 +17,7 @@ export type PausePolicy = {
 };
 
 export const APPLE_MUSIC_PAUSE: PausePolicy = {
-    initialMs: 30_000,
+    initialMs: 15_000,
     maxMs: 5 * 60_000,
 };
 

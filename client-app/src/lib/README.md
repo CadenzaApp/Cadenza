@@ -109,6 +109,8 @@ native module directly.
 | `query-json.ts`                 | The tag query wire format: `QueryJSON`, `QueryJSONNode`, `FilterJSON`, `FilterOp`, plus the pure `positiveQueryTagNames`, `queryTagIds` and `describeQuery`. Import-free apart from types, so it stays testable under `node --test`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `tag-values.ts`                 | Per-type tag helpers: `TAG_TYPES`, labels, descriptions, `TAG_TYPE_ICONS`, value validation, canonicalization, formatting, the date-only helpers, `unownedDefaultTags`, and the activity tag helper `activityTagDisplayValue`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `app-error.ts`                  | `classifyError`, turning any thrown value into an `AppError` with a title, a sentence, and an optional way out. Tested in `app-error.test.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `apple-music-pause.ts`          | Import-free, tested pause every Apple Music read on the phone shares after a 429. See the Apple Music notes below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `swr-retry.ts`                  | `onErrorRetry`, SWR's retry set on the root `SWRConfig`. A rate limited Apple Music read waits for the pause to end; every other error keeps SWR's own retry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `utils.ts`                      | `cn()`, the clsx + tailwind-merge helper.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## The SWR wrappers
@@ -528,8 +530,8 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
 - `AppleMusicProvider` exposes `sessionExpired`, set when Apple rejects a request with the
   current credentials. It does not prove the music-user token itself expired. Every Apple
   Music read goes through `readAppleMusic()` (`apple-music-read.ts`). It retries Apple failing
-  on its side (5xx), throttling (429), and dropped connections up to three times with backoff
-  and jitter (`retry.ts`), retries `ERR_APPLE_MUSIC_AUTH` once, and if that fails too calls
+  on its side (5xx) and dropped connections up to three times with backoff and jitter
+  (`retry.ts`), retries `ERR_APPLE_MUSIC_AUTH` once, and if that fails too calls
   `reportAppleMusicAuthFailure()`. Writes do not go through it: sent twice, they could happen
   twice. For a session that was connected, that first asks for a new
   token with `Auth.refreshUserToken`, which on iOS needs no prompt; success swaps it in and bumps
@@ -539,8 +541,20 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
   `AppleMusicSessionGuard` turns into the reconnect page. Reads capture
   an auth generation, so a failure from before reconnect cannot clear a newer session;
   reconnect waits for any pending credential reset. A new Apple Music read that skips
-  `readAppleMusic()` gets no retry, and keeps replaying rejected credentials instead of
-  prompting a reconnect.
+  `readAppleMusic()` gets no retry, ignores the rate limit pause, and keeps replaying rejected
+  credentials instead of prompting a reconnect.
+- A 429 (too many requests) is never retried straight away. Apple counts requests against the
+  developer token that every phone and the backend share, so retrying only adds to the count.
+  Instead a 429 pauses every Apple Music read on the phone (`apple-music-pause.ts`): 15 seconds,
+  doubling while Apple keeps refusing, up to 5 minutes, and back to 15 seconds once a read goes
+  through. During a pause `readAppleMusic()` throws `ERR_APPLE_MUSIC_PAUSED` without asking
+  Apple, which `classifyError` shows as "Apple Music is busy". The library sync passes
+  `whenPaused: "wait"` and sits the pause out instead, giving up after five. SWR retries a rate
+  limited read only after the pause ends, at most three times, spread over a few seconds
+  (`swr-retry.ts`). The grouped list loader waits the pause out too, without spending a chunk's
+  tries. On iOS, MusicKit's own catalog requests report a 429 the same way as the REST ones; see
+  the native module's README. The extra request the iOS library read makes per page to fill in
+  each song still swallows its own 429 natively, so it does not start the pause.
 - Handled errors log through `logHandledError` (`log.ts`), which uses `console.log`. A dev build
   turns every `console.error` into a red overlay, so `console.error` is for bugs, not for a
   failure the screen already shows cleanly.

@@ -70,23 +70,24 @@ every tab's stack, and expo-router resolves a push to the copy in the current ta
 
 ```
 GestureHandlerRootView
-  AccountProvider          supabase session -> who is signed in
-    UserSettingsProvider   the user's /settings, read once; the splash waits for it
-      AppleMusicProvider     apple music auth, restored from secure store
-        ToastProvider        toast and background task state
-          SongInitProvider   syncs the apple music library into user_songs after auth
-            PlaybackProvider     reads the native playback snapshot
-              AppThemeProvider   user's mode, accent, and glass into css vars, nav theme, useAppTheme
-                MusicListPreferencesProvider moves the old device-local tag preference onto /settings once
-                  BottomBarVisibilityProvider   temporary native-tab visibility exceptions
-                    Stack                       the routes
-                    AppleMusicSessionGuard      opens /account when the apple music token dies
-                    InterestPlayTracker         scores the artist and genres of each song played for 5 seconds
-                    InterestDecay               decays the user's interest scores once per launch
-                    InboxToasts                 toasts a new comment on your post, from the realtime inbox
-                    PushNotifications           shows pushes in the foreground, android channel, permission once signed in
-                    ToastHost                   toasts and background task status, top right
-                    PortalHost                  where dialogs and modals render
+  SWRConfig                SWR's retry: an Apple Music read refused for too many requests waits out the pause
+    AccountProvider          supabase session -> who is signed in
+      UserSettingsProvider   the user's /settings, read once; the splash waits for it
+        AppleMusicProvider     apple music auth, restored from secure store
+          ToastProvider        toast and background task state
+            SongInitProvider   syncs the apple music library into user_songs after auth
+              PlaybackProvider     reads the native playback snapshot
+                AppThemeProvider   user's mode, accent, and glass into css vars, nav theme, useAppTheme
+                  MusicListPreferencesProvider moves the old device-local tag preference onto /settings once
+                    BottomBarVisibilityProvider   temporary native-tab visibility exceptions
+                      Stack                       the routes
+                      AppleMusicSessionGuard      opens /account when the apple music token dies
+                      InterestPlayTracker         scores the artist and genres of each song played for 5 seconds
+                      InterestDecay               decays the user's interest scores once per launch
+                      InboxToasts                 toasts a new comment on your post, from the realtime inbox
+                      PushNotifications           shows pushes in the foreground, android channel, permission once signed in
+                      ToastHost                   toasts and background task status, top right
+                      PortalHost                  where dialogs and modals render
 ```
 
 `LibraryCategoriesProvider` (`@/features/library`) sits inside `AppThemeProvider` and wraps both
