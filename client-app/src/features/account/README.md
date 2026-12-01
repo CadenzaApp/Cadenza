@@ -41,7 +41,7 @@ Edit button (reached from the Social tab's My profile card or View public profil
 
 Sync now calls `useAppleMusicSync().syncNow` from `@/lib/song-init`. It joins the startup sync if
 one is running, and runs however recently the last one finished, while the automatic sync on open
-waits 6 hours after a complete one. It does not refresh the library reads screens hold. "Last
+waits 6 hours after a complete one. Afterwards the library lists that are open reload in place. "Last
 synced" is per device and account.
 
 Hide explicit content applies in `MusicList`, `CollectionList`, `/queries/results`, and every

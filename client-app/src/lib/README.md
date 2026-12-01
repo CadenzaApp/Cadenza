@@ -594,8 +594,9 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
   shares. Both stamps are per account on the device (`last-synced-store.ts`). A session the user
   signed into while the app was open (`sessionOrigin` `"signed-in"` on `useAppleMusic()`) always
   syncs, since it may be a different Apple account; one restored at launch or renewed silently
-  waits like any other. `syncNow` runs whenever it is asked. A manual sync no longer calls
-  `refreshLibrary()`: that walked the whole library again for the screens' reads. It no longer
+  waits like any other. `syncNow` runs whenever it is asked, and afterwards calls `refreshLibrary()`, which reloads the
+  library lists that are open (the pages they have loaded) and the saved library. The automatic
+  sync does not, since nothing has loaded yet at launch. It no longer
   generates default tags: the backend does that lazily, the first time something reads a song's
   default tags.
 - `PlaybackProvider` hands the queue to the native player (`playSongQueue`, `appendSongQueue`)

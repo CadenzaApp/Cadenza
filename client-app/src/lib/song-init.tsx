@@ -45,10 +45,9 @@ const SYNC_PARTIAL = "Part of the library could not be read";
 type AppleMusicSyncValue = {
     /**
      * Runs a sync now, or joins the one already running, however recently the
-     * last one finished. Resolves when it is done; failures land in `error`
-     * rather than throwing. It does not refetch the library reads screens
-     * hold: walking the whole library again for them costs as much as the
-     * sync, and the next launch reads it fresh.
+     * last one finished. Afterwards the library lists that are open reload in
+     * place (`refreshLibrary`). Resolves when it is done; failures land in
+     * `error` rather than throwing.
      */
     syncNow: () => Promise<void>;
     isSyncing: boolean;
@@ -107,7 +106,7 @@ type SyncRun = {
  */
 export function SongInitProvider({ children }: { children: ReactNode }) {
     const { account } = useAccount();
-    const { sessionRevision, sessionOrigin } = useAppleMusic();
+    const { sessionRevision, sessionOrigin, refreshLibrary } = useAppleMusic();
     const { editUserSongs } = useEditUserSongs();
     const { startTask, endTaskSuccess, endTaskFail } = useToast();
     const accountId = account?.id;
@@ -159,8 +158,6 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         };
     }, [accountId]);
 
-    // Not SWR on purpose: this is a one-off background job that reads only to
-    // decide what to write. Nothing it finds is rendered from here.
     // a run for another account or session, or one that lost Apple Music,
     // must not keep writing. what it already sent stays sent
     const stopStaleRun = useCallback(() => {
@@ -171,6 +168,8 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         setIsSyncing(false);
     }, [owner, canSync]);
 
+    // Not SWR on purpose: this is a one-off background job that reads only to
+    // decide what to write. Nothing it finds is rendered from here.
     const startRun = useCallback((): SyncRun | null => {
         stopStaleRun();
         const running = currentRun.current;
@@ -348,7 +347,14 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         const run = startRun();
         if (!run) return;
         await run.done;
-    }, [startRun]);
+        if (run.cancelled) return;
+        // someone who added songs in the Music app and synced by hand expects
+        // the Library tab to show them. this reloads the library lists that
+        // are open, the pages they have loaded, and the saved library from
+        // the device. not after the automatic sync: at launch nothing has
+        // loaded yet
+        refreshLibrary();
+    }, [startRun, refreshLibrary]);
 
     const value = useMemo<AppleMusicSyncValue>(
         () => ({ syncNow, isSyncing, lastSyncedAt, error, canSync }),
