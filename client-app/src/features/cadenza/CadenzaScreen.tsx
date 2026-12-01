@@ -314,8 +314,10 @@ export function CadenzaScreen() {
 
     return (
         <View className="flex-1 bg-background" {...placementTouches}>
+            {/* the whole screen, top included: with the default bottom glow
+                the top half sat black under the logo and looked cut off */}
             <View pointerEvents="none" className="absolute inset-0 opacity-50">
-                <NebulaBackdrop colors={nebula} />
+                <NebulaBackdrop colors={nebula} layout="full" />
             </View>
             {mode === "advanced" ? (
                 <View

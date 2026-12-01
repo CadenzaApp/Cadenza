@@ -5,7 +5,7 @@ navigation. Tags are managed in Library. Queries run over the last synced music 
 
 ## Entry points
 
-- `CadenzaScreen.tsx`: tag reads, stable tag-colored nebula with the Cadenza note blurred over it, wrapping query heading, header
+- `CadenzaScreen.tsx`: tag reads, stable tag-colored nebula over the whole screen (`layout="full"`) with the Cadenza note blurred over it, wrapping query heading, header
   controls, result count, and results navigation.
 - `query-workspace.ts`: pure draft transitions and bounded history. `query-workspace-store.ts`
   holds them for the signed-in account outside the screen, and `use-query-workspace.ts` binds the

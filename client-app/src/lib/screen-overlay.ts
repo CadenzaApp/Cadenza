@@ -89,6 +89,9 @@ type BottomBarVisibility = {
     setRowAction: (token: string, action: BottomRowAction | null) => void;
     suppressed: boolean;
     setSuppressed: (token: string, suppressed: boolean) => void;
+    /** The assistant button sits one slot up, above the screen's own control. */
+    assistantRaised: boolean;
+    setAssistantRaised: (token: string, raised: boolean) => void;
 };
 
 const NativePlayerAccessoryContext = createContext(false);
@@ -165,14 +168,36 @@ export function BottomBarVisibilityProvider({
             return next;
         });
     }, []);
+    const [raisedTokens, setRaisedTokens] = useState<ReadonlySet<string>>(
+        () => new Set(),
+    );
+    const setAssistantRaised = useCallback((token: string, raised: boolean) => {
+        setRaisedTokens((current) => {
+            if (current.has(token) === raised) return current;
+            const next = new Set(current);
+            if (raised) next.add(token);
+            else next.delete(token);
+            return next;
+        });
+    }, []);
     const value = useMemo(
         () => ({
             rowAction: Array.from(rowActions.values()).at(-1) ?? null,
             setRowAction,
             suppressed: keyboardVisible || tokens.size > 0,
             setSuppressed,
+            assistantRaised: raisedTokens.size > 0,
+            setAssistantRaised,
         }),
-        [keyboardVisible, setSuppressed, tokens, rowActions, setRowAction],
+        [
+            keyboardVisible,
+            setSuppressed,
+            tokens,
+            rowActions,
+            setRowAction,
+            raisedTokens,
+            setAssistantRaised,
+        ],
     );
 
     return createElement(
@@ -211,6 +236,32 @@ export function useBottomRowActionButton(action: BottomRowAction) {
 
 export function useBottomRowAction() {
     return useContext(BottomBarVisibilityContext)?.rowAction ?? null;
+}
+
+/**
+ * Raises the bottom row's assistant button one slot, so it sits above the
+ * caller's own control at the row's right end instead of beside it. Only
+ * while the calling screen is focused, so leaving it puts the button back.
+ * The advanced query builder uses it to stack the assistant over its results
+ * button and keep undo and redo on the bottom row.
+ */
+export function useRaiseAssistantButton(raised = true) {
+    const focused = useIsFocused();
+    const setRaised = useContext(
+        BottomBarVisibilityContext,
+    )?.setAssistantRaised;
+    const token = useId();
+    const active = raised && focused;
+    useLayoutEffect(() => {
+        if (!setRaised) return;
+        setRaised(token, active);
+        return () => setRaised(token, false);
+    }, [setRaised, token, active]);
+}
+
+/** Whether a focused screen asked for the assistant button one slot up. */
+export function useAssistantRaised() {
+    return useContext(BottomBarVisibilityContext)?.assistantRaised ?? false;
 }
 
 /** Hides both bottom bars while this caller's condition is true. */

@@ -298,7 +298,10 @@ sitting above a list that owns the scroll.
 `zoom-tile.tsx` exports `ZoomTile`, a pressable that opens an href with the iOS 18 zoom growing
 out of its `artwork`, through `Link.AppleZoom`. With no href it is a plain pressable.
 
-Overflowing tag rails use `MaskedView` with a fixed-width opaque-to-transparent trailing mask.
+On iOS, overflowing tag rails use `MaskedView` with a fixed-width opaque-to-transparent trailing
+mask. Android uses the ScrollView's own `fadingEdgeLength` instead: a `MaskedView` there draws the
+rail into an offscreen bitmap that can come up black while the screen animates away, a black box
+around the tags. The native fade is drawn as transparency too, so it keeps the surface behind.
 Rails that fit skip it: a mask makes iOS draw the row offscreen on every frame it moves, which on
 every row cost the whole app its frame rate. The widths live in refs and only whether they
 overflow is state, so a rail renders again at most once. Do not replace the mask

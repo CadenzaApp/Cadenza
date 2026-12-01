@@ -97,8 +97,10 @@ export function formatTrackCollectionSummary(tracks: readonly MusicItem[]) {
 export function collectionSummary(
     tracks: readonly MusicItem[],
     count = tracks.length,
+    /** Said in place of the count, like `999+ songs` for a capped query. */
+    countLabel?: string,
 ) {
-    const songs = `${count} ${count === 1 ? "song" : "songs"}`;
+    const songs = countLabel ?? `${count} ${count === 1 ? "song" : "songs"}`;
     const seconds = tracks.reduce(
         (total, track) => total + (track.songDuration ?? 0),
         0,

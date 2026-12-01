@@ -88,8 +88,9 @@ Assistant section of [backend-api/src/services/README.md](../../../../backend-ap
   on the iOS 26 glass tab bar, expanded or tucked). It hides with the bars (keyboard, focused Search with nothing playing) and
   under the multiselect toolbar.
 - Screens with their own bottom controls make room: the Cadenza tag palette pads its heading's
-  right side while it is low, and the advanced builder lifts its results and history row one
-  control higher.
+  right side while it is low. The advanced builder keeps its undo/redo and results row on the
+  bottom row and raises the assistant one slot instead, over the results button
+  (`useRaiseAssistantButton`).
 - The local keyboard hook in `assistant-chat.tsx` lifts the composer by the keyboard's visible height, less any
   height the native sheet already lost to resizing. It captures the resting body height
   before focus and follows keyboard frame changes, including the predictive-text bar.

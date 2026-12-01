@@ -1,4 +1,5 @@
 import { collectionSummary } from "@/components/custom/track-collection-utils";
+import { matchCountLabel } from "@/features/query-builder/QueryUtils";
 import type { MusicItem } from "@apple-musickit";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -182,6 +183,8 @@ export default function QueryResultsScreen() {
     );
 
     const matchIds = openedSavedId !== null ? savedIds : list.songIds;
+    // a saved query holds exactly the songs it was saved with
+    const capped = openedSavedId === null && list.capped;
     // The total covers every result, including unloaded pages and closed groups.
     // This shares MusicKit's read cache while leaving row pagination independent.
     const knownTotalTracks = useMemo(
@@ -203,7 +206,14 @@ export default function QueryResultsScreen() {
         !totalSongs.isLoadingNextPage &&
         totalSongs.loadedCount === matchIds.length &&
         !totalSongs.tracksErr
-            ? collectionSummary(totalSongs.tracks, matchIds.length)
+            ? collectionSummary(
+                  totalSongs.tracks,
+                  matchIds.length,
+                  // a capped query's count is not a real total, so the one
+                  // summary line says "999+ songs" rather than the exact
+                  // number of songs that came back
+                  capped ? matchCountLabel(matchIds.length, true) : undefined,
+              )
             : undefined;
 
     const coverSongs = useHeldCover(view, source);
@@ -237,7 +247,7 @@ export default function QueryResultsScreen() {
                 openedSavedId !== null ? savedSongs.length : list.songIds.length
             }
             trackSummary={trackSummary}
-            capped={openedSavedId === null && list.capped}
+            capped={capped}
             libraryOrTagged={libraryOrTagged}
             pagination={view.pagination}
             sections={view.sections}
