@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
+import { LayoutAnimationConfig } from "react-native-reanimated";
 
 import { Text } from "@/components/ui/text";
 import { useScreenOverlayInsets } from "@/lib/screen-overlay";
@@ -110,12 +111,19 @@ export function AdvancedQueryBuilder({
                 contentContainerClassName="pb-16"
                 keyboardShouldPersistTaps="handled"
             >
-                <FilterGroup
-                    group={root}
-                    isRoot
-                    tags={builderTags}
-                    actions={actions}
-                />
+                {/* the filters already there when the builder opens, like the
+                    default empty one, just appear. their fade in could fail to
+                    start while the whole builder mounts and leave the row at
+                    zero opacity, a blank gap. filters added later still
+                    animate */}
+                <LayoutAnimationConfig skipEntering>
+                    <FilterGroup
+                        group={root}
+                        isRoot
+                        tags={builderTags}
+                        actions={actions}
+                    />
+                </LayoutAnimationConfig>
             </ScrollView>
 
             <View
