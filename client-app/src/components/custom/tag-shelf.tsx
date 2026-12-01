@@ -1,4 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import * as Haptics from "expo-haptics";
+import { useState } from "react";
+import { ManageTagPopup } from "@/components/custom/tag-selector/manage-tag-popup";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -12,7 +15,7 @@ import { useUserTags } from "@/lib/routes/tags";
 import { TAG_TYPE_ICONS } from "@/lib/tag-values";
 import type { Tag } from "@/lib/types";
 
-const TILE_HEIGHT = 112;
+const TILE_HEIGHT = 120;
 const TILE_RADIUS = 18;
 /** How many covers a tile fans out, the most played in front. */
 const SHOWN_COVERS = 3;
@@ -34,18 +37,36 @@ const EMPTY_COVERS: readonly string[] = [];
  * list is the cached `GET /tags` read the rest of the app shares. expo-image
  * keeps the images on disk, so they show at once after the first time.
  */
-export function TagShelf() {
+export function TagShelf({
+    showHeading = true,
+    filterText = "",
+}: {
+    showHeading?: boolean;
+    filterText?: string;
+}) {
+    const [managedTag, setManagedTag] = useState<Tag | null>(null);
     const openScreen = useOpenScreen();
     const { userTags, userTagsMeta, userTagsLoading } = useUserTags();
 
     if (userTagsLoading || !userTags || userTags.length === 0) return null;
 
+    const term = filterText.toLowerCase();
+    const sortedTags = userTags
+        .filter((tag) => tag.name.toLowerCase().includes(term))
+        .sort(
+            (a, b) =>
+                (userTagsMeta?.[b.id]?.count ?? 0) -
+                (userTagsMeta?.[a.id]?.count ?? 0),
+        );
+
     return (
         <View className="pt-4">
-            <Text className="px-5 pb-2 text-lg font-bold">Your Tags</Text>
+            {showHeading ? (
+                <Text className="px-5 pb-2 text-lg font-bold">Your Tags</Text>
+            ) : null}
 
             <View className="flex-row flex-wrap justify-between gap-y-3 px-5">
-                {userTags.map((tag) => {
+                {sortedTags.map((tag) => {
                     const meta = userTagsMeta?.[tag.id];
                     return (
                         <TagTile
@@ -54,10 +75,30 @@ export function TagShelf() {
                             count={meta?.count ?? 0}
                             covers={meta?.cover_urls ?? EMPTY_COVERS}
                             onPress={() => openScreen(`/tag/${tag.id}`)}
+                            onLongPress={() => {
+                                void Haptics.impactAsync(
+                                    Haptics.ImpactFeedbackStyle.Medium,
+                                );
+                                setManagedTag(tag);
+                            }}
                         />
                     );
                 })}
             </View>
+            {managedTag ? (
+                <ManageTagPopup
+                    key={managedTag.id}
+                    tag={managedTag}
+                    onClose={() => setManagedTag(null)}
+                    onUpdated={setManagedTag}
+                    onDeleted={() => setManagedTag(null)}
+                />
+            ) : null}
+            {sortedTags.length === 0 && term ? (
+                <Text className="px-5 text-muted-foreground">
+                    No matching tags.
+                </Text>
+            ) : null}
         </View>
     );
 }
@@ -67,11 +108,13 @@ function TagTile({
     count,
     covers,
     onPress,
+    onLongPress,
 }: {
     tag: Tag;
     count: number;
     covers: readonly string[];
     onPress: () => void;
+    onLongPress: () => void;
 }) {
     const base = normalizeHex(tag.color) ?? "#6b7280";
     const textColor = readableTextColor(base);
@@ -82,6 +125,9 @@ function TagTile({
             accessibilityRole="button"
             accessibilityLabel={`Open tag ${tag.name}`}
             onPress={onPress}
+            onLongPress={onLongPress}
+            delayLongPress={300}
+            accessibilityHint="Hold to rename, change color, or delete this tag"
             // Two per row, sharing the gap between them. A plain style, not
             // one computed from the press: NativeWind drops a style function
             // on Pressable, which left the tile with no size at all

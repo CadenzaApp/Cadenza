@@ -14,7 +14,7 @@ no catalog for, so ours is the user's own tags.
 | `search-artists.tsx`          | `SearchArtists`, the Artists section above the results.                                                                                                                                                                                                 |
 | `recent-searches.ts`          | `useRecentSearches`, the recents list over `AsyncStorage`. No UI.                                                                                                                                                                                       |
 | `recent-searches-section.tsx` | `RecentSearchesSection`, the recents rows plus the Clear control.                                                                                                                                                                                       |
-| `tag-shelf.tsx`               | `TagShelf`, the user's tags as a two-up grid of colored tiles. Each is a gradient of the tag's color with up to three of its album covers fanned in the corner (`cover_urls` from `GET /tags`, no Apple requests), or its type's icon when it has none. |
+| `../../components/custom/tag-shelf.tsx`               | `TagShelf`, the user's tags as a two-up grid of colored tiles. Each is a gradient of the tag's color with up to three of its album covers fanned in the corner (`cover_urls` from `GET /tags`, no Apple requests), or its type's icon when it has none. |
 
 ## How it works
 
@@ -72,7 +72,7 @@ then lie about ids we try to play, so tapping one fetches the real track with
 
 - `@/lib/musickit-hooks::useCatalogSongSearch` and `::useLibrarySongSearch`, plus
   `@/lib/playback::usePlaybackCommands`, all from the screen.
-- `@/lib/routes/tags::useUserTags` from `tag-shelf.tsx` and `search-landing.tsx`. Same SWR key,
+- `@/lib/routes/tags::useUserTags` from `../../components/custom/tag-shelf.tsx` and `search-landing.tsx`. Same SWR key,
   so it is one request.
 - `@/components/ui/glass-surface` and `@/components/ui/glass-icon-button` for the field, the
   scope toggle, and the close button.

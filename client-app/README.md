@@ -4,6 +4,9 @@ The Cadenza mobile app. Expo / React Native with expo-router for navigation, nat
 styling, SWR for data. Talks to Apple Music through a local native module and to `backend-api`
 over HTTP.
 
+Search and Library Tags share artwork tiles ordered by song count, highest first.
+Collection sort controls sit beside the assistant in the bottom row.
+
 The Social tab uses a full-screen nebula behind a transparent feed. Its compact Listening now
 story row shows your listening and friends playing now; directly joinable live sessions use
 the account accent ring. Story labels wrap to two lines. For you and
@@ -156,3 +159,6 @@ Touching files in this directory? Update this README in the same change.
 See [../AGENT_GUIDE.md](../AGENT_GUIDE.md).
 
 Duration selection uses `react-native-timer-picker`, a JavaScript wheel component for iOS and Android, with the existing Expo linear gradient. No native picker module is added.
+
+Hold a tag tile in Search or Library Tags to rename, recolor, or delete it. Library Tags
+includes a case-insensitive name filter.

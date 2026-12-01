@@ -7,7 +7,7 @@ import { useScreenOverlayInsets } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
 
-import { TagShelf } from "./tag-shelf";
+import { TagShelf } from "@/components/custom/tag-shelf";
 
 /**
  * The Search tab before you tap the field. Apple fills this with browse
