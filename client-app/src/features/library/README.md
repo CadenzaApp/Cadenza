@@ -23,7 +23,7 @@ the user's choice.
 | `play-queue.ts`               | `mapInOrder` and `concatUnique`, for one queue built from several lists. Tested.                                                                                                                                                                               |
 | `use-play-lists.ts`           | `usePlayLists`: Play and Shuffle across many song lists (saved queries, shared playlists). Reads them a few at a time, each song once, at most 500.                                                                                                            |
 | `recently-added.tsx`          | `RecentlyAddedGrid`, the paged artwork grid that owns the screen scroll and reports it with `useScreenScroll`. Collection tiles open with the native zoom (`ZoomTile`).                                                                                        |
-| `tags-view.tsx`               | Every tag as a shared artwork tile, sorted by song count descending, opening `/tag/:tagId`. The Tags category's body.                                                                                                                                                                                          |
+| `tags-view.tsx`               | Every tag as a shared artwork tile, sorted by song count descending, opening `/tag/:tagId`. The Tags category's body.                                                                                                                                          |
 
 ## How it works
 
