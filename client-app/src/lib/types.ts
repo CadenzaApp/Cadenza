@@ -44,6 +44,12 @@ export type AppliedTag = Tag & {
 
 export type TagMetadata = {
     count: number;
+    /**
+     * Up to 4 album covers from the tag's songs, the most played first, read
+     * from the backend's stored song metadata rather than Apple. Empty when
+     * none has stored artwork yet; missing from an older backend.
+     */
+    cover_urls?: string[];
 };
 
 /** What kind of thing the social feed tracks the user's interest in. */

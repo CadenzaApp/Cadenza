@@ -6,15 +6,15 @@ no catalog for, so ours is the user's own tags.
 
 ## Files
 
-| file                          | role                                                                    |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| `search-scope.tsx`            | `SearchScopeToggle` and the `SearchScope` type. Apple Music vs Library. |
-| `search-landing.tsx`          | `SearchLanding`, the unfocused body. Tag shelf.                         |
-| `search-recents.tsx`          | `SearchRecents`, the focused body before a search runs.                 |
-| `search-artists.tsx`          | `SearchArtists`, the Artists section above the results.                 |
-| `recent-searches.ts`          | `useRecentSearches`, the recents list over `AsyncStorage`. No UI.       |
-| `recent-searches-section.tsx` | `RecentSearchesSection`, the recents rows plus the Clear control.       |
-| `tag-shelf.tsx`               | `TagShelf`, the user's tags as a two-up grid of colored tiles.          |
+| file                          | role                                                                                                                                                                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search-scope.tsx`            | `SearchScopeToggle` and the `SearchScope` type. Apple Music vs Library.                                                                                                                                                                                 |
+| `search-landing.tsx`          | `SearchLanding`, the unfocused body. Tag shelf.                                                                                                                                                                                                         |
+| `search-recents.tsx`          | `SearchRecents`, the focused body before a search runs.                                                                                                                                                                                                 |
+| `search-artists.tsx`          | `SearchArtists`, the Artists section above the results.                                                                                                                                                                                                 |
+| `recent-searches.ts`          | `useRecentSearches`, the recents list over `AsyncStorage`. No UI.                                                                                                                                                                                       |
+| `recent-searches-section.tsx` | `RecentSearchesSection`, the recents rows plus the Clear control.                                                                                                                                                                                       |
+| `tag-shelf.tsx`               | `TagShelf`, the user's tags as a two-up grid of colored tiles. Each is a gradient of the tag's color with up to three of its album covers fanned in the corner (`cover_urls` from `GET /tags`, no Apple requests), or its type's icon when it has none. |
 
 ## How it works
 

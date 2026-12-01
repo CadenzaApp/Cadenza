@@ -332,6 +332,7 @@ function fixture(collapsed = true) {
                 usePlayerHostActive: () => r.hostActive ?? r.focused,
                 useShowsRootPlayerOverlay: () => false,
                 useBottomRowAction: () => r.action ?? null,
+                useAssistantRaised: () => r.assistantRaised ?? false,
             };
         if (name === "@/features/assistant/assistant-button")
             return { AssistantRowButton: "AssistantRowButton" };
