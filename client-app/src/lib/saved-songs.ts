@@ -13,7 +13,7 @@
  *   lookup of the same id is answered from here.
  */
 
-import type { MusicItem } from "@apple-musickit";
+import type { LibrarySongSort, MusicItem } from "@apple-musickit";
 
 /** How long a song looked up by id is answered from the device. */
 export const SAVED_SONG_TTL_MS = 7 * 24 * 60 * 60_000;
@@ -89,4 +89,54 @@ function indexById(songs: readonly MusicItem[]) {
         }
     }
     return byId;
+}
+
+/**
+ * Saved library songs in the order Apple Music would page them: `sort` where
+ * it is given (iOS sorts its library read), else by title, which is how Apple
+ * returns the library on Android. Songs missing the value sorted on go last,
+ * by title, so a library song uploaded without a date still plays.
+ */
+export function inLibraryOrder(
+    songs: readonly MusicItem[],
+    sort?: LibrarySongSort,
+): MusicItem[] {
+    const byTitle = (a: MusicItem, b: MusicItem) =>
+        compareText(a.title, b.title) ||
+        compareText(a.artistName, b.artistName);
+    const option = sort?.option ?? "title";
+    const direction = sort?.direction === "descending" ? -1 : 1;
+    const valueOf = (song: MusicItem): string | number | undefined => {
+        switch (option) {
+            case "dateAdded":
+                return song.libraryAddedDate;
+            case "artist":
+                return song.artistName;
+            case "album":
+                return song.albumName;
+            default:
+                return song.title;
+        }
+    };
+
+    return [...songs].sort((a, b) => {
+        const valueA = valueOf(a);
+        const valueB = valueOf(b);
+        if (valueA === undefined || valueB === undefined) {
+            if (valueA !== valueB) return valueA === undefined ? 1 : -1;
+            return byTitle(a, b);
+        }
+        const compared =
+            typeof valueA === "number" && typeof valueB === "number"
+                ? valueA - valueB
+                : compareText(String(valueA), String(valueB));
+        return compared * direction || byTitle(a, b);
+    });
+}
+
+function compareText(a?: string, b?: string) {
+    return (a ?? "").localeCompare(b ?? "", undefined, {
+        sensitivity: "base",
+        numeric: true,
+    });
 }

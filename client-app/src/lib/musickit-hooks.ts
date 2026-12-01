@@ -45,10 +45,20 @@ import {
     lookedUpSongsForAccount,
 } from "./initialized-songs-db";
 import { logHandledError } from "./log";
-import { readThroughSaved } from "./saved-songs";
+import { limitConcurrency } from "./limit-concurrency";
+import { inLibraryOrder, readThroughSaved } from "./saved-songs";
 import { resolveMusicTopic } from "./spotlight-data";
 
 const MUSIC_LIST_PAGE_SIZE = 25;
+/**
+ * Song ids per `getSongInfo` request: Apple's cap for catalog songs by id.
+ * One size everywhere a lookup is chunked, so a chunk already answered is
+ * asked for the same way again and its cached answer is reused.
+ */
+const SONG_LOOKUP_BATCH_SIZE = 300;
+/** How many `getSongInfo` requests go to Apple Music at once, app wide. */
+const SONG_LOOKUPS_AT_ONCE = 3;
+const songLookupSlot = limitConcurrency(SONG_LOOKUPS_AT_ONCE);
 /**
  * A paged list's first page stays small, so its rows show up fast. Every page
  * after it is as big as Apple allows, so a long list pages in two or three
@@ -57,8 +67,9 @@ const MUSIC_LIST_PAGE_SIZE = 25;
 const FIRST_PAGE_SIZE = MUSIC_LIST_PAGE_SIZE;
 const NEXT_PAGE_SIZE = 100;
 /**
- * Song ids `usePagedTracksForSongIds` resolves per page. A whole number of
- * `MUSIC_LIST_PAGE_SIZE` chunks, so a page never splits a chunk.
+ * Song ids `usePagedTracksForSongIds` shows per page. Its lookups are rounded
+ * up to whole `SONG_LOOKUP_BATCH_SIZE` chunks (`catalogIdsToFetch`), so one
+ * request covers several pages ahead.
  */
 const SONG_ID_PAGE_SIZE = MUSIC_LIST_PAGE_SIZE * 2;
 const ALL_LIBRARY_PAGE_SIZE = 100;
@@ -162,7 +173,7 @@ export function useSongInfo(songIds?: readonly string[] | null) {
         [songIds],
     );
     const idChunks = useMemo(
-        () => chunkValues(normalizedIds, MUSIC_LIST_PAGE_SIZE),
+        () => chunkValues(normalizedIds, SONG_LOOKUP_BATCH_SIZE),
         [normalizedIds],
     );
     return useSongInfoChunks(idChunks);
@@ -207,8 +218,8 @@ function useSongInfoChunks(idChunks: readonly (readonly string[])[]) {
                 ? Promise.resolve(EMPTY_SONGS)
                 : readSongInfo(isConnected, key[2]),
         {
-            // the chunks are independent, so ask for them all at once. one
-            // after another, a 100 song list waited on four round trips
+            // the chunks are independent, so ask for them all at once.
+            // `songLookupSlot` keeps how many reach Apple at a time down
             parallel: true,
             initialSize: idChunks.length + 1,
             revalidateFirstPage: false,
@@ -280,8 +291,10 @@ async function readSongInfo(
  * Apple for everything when no account is signed in.
  */
 async function readSongsById(ids: readonly string[]): Promise<MusicItem[]> {
+    // a few at a time app wide, so a long list's chunks do not all reach
+    // Apple at once
     const fetch = (missing: readonly string[]) =>
-        read(() => MusicKit.getSongInfo([...missing]));
+        songLookupSlot(() => read(() => MusicKit.getSongInfo([...missing])));
     let store: Awaited<ReturnType<typeof lookedUpSongsForAccount>> = null;
     try {
         store = await lookedUpSongsForAccount();
@@ -659,6 +672,27 @@ export async function readAllLibrarySongs(
 }
 
 /**
+ * Every song in the library for Play and Shuffle, from the copy the library
+ * sync saves on the device, put in `sort` order the way Apple would page it.
+ * No Apple requests. Falls back to walking Apple Music with
+ * `readAllLibrarySongs` only while nothing is saved yet, like the first launch
+ * before its first sync finishes.
+ */
+export async function readSavedLibrarySongs(
+    accountId: string,
+    sort?: LibrarySongSort,
+): Promise<MusicItem[]> {
+    let saved: MusicItem[] = [];
+    try {
+        saved = await loadSavedLibrary(accountId);
+    } catch (error) {
+        logHandledError("Could not read the saved library", error);
+    }
+    if (saved.length === 0) return readAllLibrarySongs(sort);
+    return inLibraryOrder(saved, sort);
+}
+
+/**
  * Every song in one album or playlist, page by page. Uncached, for one-off
  * work like queueing several collections at once.
  */
@@ -843,7 +877,7 @@ export function usePagedTracksForSongIds(
                       (songId) =>
                           libraryTracksById.has(songId) ||
                           knownTracks?.has(songId) === true,
-                      MUSIC_LIST_PAGE_SIZE,
+                      SONG_LOOKUP_BATCH_SIZE,
                   ),
         [
             allLibraryTracksLoading,
@@ -954,7 +988,7 @@ export function useTrackLookup(enabled = true) {
                 else missing.push(songId);
             }
             if (missing.length === 0 || !canReadCatalog) return found;
-            for (const chunk of chunkValues(missing, MUSIC_LIST_PAGE_SIZE)) {
+            for (const chunk of chunkValues(missing, SONG_LOOKUP_BATCH_SIZE)) {
                 const fetched = indexTracksById(
                     await readSongInfo(isConnected, chunk),
                 );
@@ -970,7 +1004,7 @@ export function useTrackLookup(enabled = true) {
 }
 
 /** How many songs one background request of a grouped list asks Apple for. */
-const GROUPED_CHUNK_SIZE = MUSIC_LIST_PAGE_SIZE;
+const GROUPED_CHUNK_SIZE = SONG_LOOKUP_BATCH_SIZE;
 /** How many of those requests run at once. */
 const GROUPED_PARALLEL_CHUNKS = 2;
 /** Tries a chunk gets before its songs are left out as ones Apple cannot find. */
@@ -993,8 +1027,8 @@ type GroupedStore = {
  * kept for as long as the screen is open. Opening or closing a group only
  * reads what is here, so it never reloads the groups already showing.
  *
- * The library resolves most songs for free; the rest are asked of Apple 25 at
- * a time, two requests at once, walking the groups top down from
+ * The library resolves most songs for free; the rest are asked of Apple 300
+ * at a time, two requests at once, walking the groups top down from
  * `startGroup` (`nextGroupedChunk`). The caller moves `startGroup` to a group
  * the user opens, so it is next, and the walk carries on from there. Each
  * chunk's songs go to `afterChunk` once they are in, to warm their tags. Songs

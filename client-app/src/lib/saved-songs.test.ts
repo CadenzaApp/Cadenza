@@ -3,7 +3,11 @@ import test from "node:test";
 
 import type { MusicItem } from "@apple-musickit";
 
-import { readThroughSaved, type SavedSongLookup } from "./saved-songs.ts";
+import {
+    inLibraryOrder,
+    readThroughSaved,
+    type SavedSongLookup,
+} from "./saved-songs.ts";
 
 function song(id: string, fields: Partial<MusicItem> = {}): MusicItem {
     return {
@@ -149,4 +153,34 @@ test("a lookup Apple fails is not swallowed", async () => {
         throw new Error("429");
     };
     await assert.rejects(readThroughSaved(["a"], lookup), /429/);
+});
+
+test("library order is by title when no sort is given, ignoring case", () => {
+    const songs = [song("1", { title: "beta" }), song("2", { title: "Alpha" })];
+    assert.deepEqual(
+        inLibraryOrder(songs).map((item) => item.title),
+        ["Alpha", "beta"],
+    );
+});
+
+test("newest additions first, and songs without a date last", () => {
+    const songs = [
+        song("old", { title: "Old", libraryAddedDate: 100 }),
+        song("none", { title: "Undated" }),
+        song("new", { title: "New", libraryAddedDate: 300 }),
+    ];
+    const order = inLibraryOrder(songs, {
+        option: "dateAdded",
+        direction: "descending",
+    }).map((item) => item.id);
+    assert.deepEqual(order, ["new", "old", "none"]);
+});
+
+test("library order leaves the songs it was given alone", () => {
+    const songs = [song("b", { title: "B" }), song("a", { title: "A" })];
+    inLibraryOrder(songs);
+    assert.deepEqual(
+        songs.map((item) => item.id),
+        ["b", "a"],
+    );
 });

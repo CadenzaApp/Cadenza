@@ -112,7 +112,10 @@ scrolling can minimize the native tab bar and move the player inline.
 ## Connects to
 
 - `@/lib/musickit-hooks` for the library reads, their `*SearchPages` searches, and
-  `readAllLibrarySongs` / `readAllCollectionSongs` for Play.
+  `readSavedLibrarySongs` / `readAllCollectionSongs` for Play. Songs queues the whole library
+  from the copy the library sync saves on the device, in Apple's order (newest additions first
+  on iOS, by title on Android), so it makes no Apple requests; it walks Apple Music with
+  `readAllLibrarySongs` only while nothing is saved yet.
 - `@/lib/play-all::usePlayAll` for Play and Shuffle.
 - `@/lib/routes/saved-queries` for Queries.
 - `@/components/custom/artist-list::ArtistList` for the Artists category body.
