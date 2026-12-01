@@ -160,9 +160,9 @@ export function AppleMusicSettingsScreen() {
                         />
                     </SettingsGroup>
                     <Text className="px-2 text-sm leading-5 text-muted-foreground">
-                        Sync reads your library and playlists from Apple Music
-                        and updates what Cadenza queries search. It also runs on
-                        its own each time you open the app.
+                        Sync reads your library from Apple Music and updates
+                        what Cadenza queries search. It also runs on its own
+                        when you open the app, at most once every 6 hours.
                     </Text>
                 </>
             ) : null}

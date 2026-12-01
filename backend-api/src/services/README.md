@@ -139,6 +139,14 @@ from `GET /v1/catalog/{storefront}/albums?ids=...`. Apple puts the first 300 tra
 the rest behind a `next` path, which it follows. Music videos are left out. A 429 from either
 call is `CadenzaError::SongMetadataRateLimited`.
 
+A 429 also starts one pause that every clone of the service shares (`RateLimitPause`). Apple counts
+requests against the developer token that this server and every phone share, so while the pause
+runs every lookup, a request handler's or a background job's, returns `SongMetadataRateLimited` at
+once without asking Apple. It lasts 60 seconds the first time and doubles while Apple keeps
+refusing, up to 5 minutes, or Apple's `Retry-After` in seconds when that is longer. The first
+request that goes through afterward sets it back to 60 seconds. The metadata crawl and the default
+tag backfill still stand down for longer on their own after a rate limit.
+
 Every caller that needs a title still asks Apple fresh. The only copy kept is the one below,
 which queries (to filter, to find songs beyond the user's own, and to sort) and a song's Metadata
 Tags read and nothing else does.

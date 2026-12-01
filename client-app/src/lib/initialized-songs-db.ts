@@ -1,9 +1,16 @@
+import type { MusicItem } from "@apple-musickit";
 import * as SQLite from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
-import type { InitializedSongsStore } from "./song-init-job";
+import { SAVED_SONG_CAP, SAVED_SONG_TTL_MS } from "./saved-songs";
+import type { InitializedSongsStore, LibraryCopy } from "./song-init-job";
 
-/** The on device mirror of the backend's `user_songs`. */
+/**
+ * The device's library database. `initialized_songs` mirrors the backend's
+ * `user_songs` for the sync to diff against. `library_songs` is the library's
+ * songs in full, written by the same sync, and `looked_up_songs` holds songs
+ * Apple Music returned for a lookup by id. See `saved-songs.ts`.
+ */
 const DATABASE_NAME = "cadenza-library.db";
 
 /**
@@ -24,6 +31,24 @@ const CREATE_SQL = `
         ON initialized_songs (song_id);
     CREATE INDEX IF NOT EXISTS initialized_songs_initialized_at
         ON initialized_songs (user_id, initialized_at);
+    CREATE TABLE IF NOT EXISTS library_songs (
+        user_id TEXT NOT NULL,
+        song_id TEXT NOT NULL,
+        item TEXT NOT NULL,
+        saved_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, song_id)
+    );
+    CREATE INDEX IF NOT EXISTS library_songs_saved_at
+        ON library_songs (user_id, saved_at);
+    CREATE TABLE IF NOT EXISTS looked_up_songs (
+        user_id TEXT NOT NULL,
+        song_id TEXT NOT NULL,
+        item TEXT NOT NULL,
+        saved_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, song_id)
+    );
+    CREATE INDEX IF NOT EXISTS looked_up_songs_saved_at
+        ON looked_up_songs (user_id, saved_at);
 `;
 
 let databasePromise: Promise<SQLiteDatabase> | null = null;
@@ -132,13 +157,180 @@ export function createInitializedSongsStore(
     };
 }
 
+/**
+ * The library's songs in full, which the sync writes as it walks Apple Music,
+ * bound to one account like `createInitializedSongsStore`.
+ *
+ * No transaction: lookups by id read and write this database at the same
+ * time, and a transaction on the shared connection would take them in. One
+ * statement per chunk is atomic on its own.
+ */
+export function createLibraryCopyStore(
+    db: SQLiteDatabase,
+    userId: string,
+): LibraryCopy<MusicItem> {
+    return {
+        async save(songs, timestamp) {
+            for (const chunk of chunkedValues(songs)) {
+                await upsertSongs(
+                    db,
+                    "library_songs",
+                    userId,
+                    chunk.map(({ songId, song }) => ({ id: songId, song })),
+                    timestamp,
+                );
+            }
+        },
+
+        async dropOlderThan(before) {
+            await db.runAsync(
+                `DELETE FROM library_songs WHERE user_id = ? AND saved_at < ?`,
+                [userId, before],
+            );
+        },
+    };
+}
+
+/**
+ * Every saved library song for `userId`, read from the device. Empty until a
+ * sync has saved some. A row that no longer parses is skipped.
+ */
+export async function loadSavedLibrary(userId: string): Promise<MusicItem[]> {
+    const db = await openInitializedSongsDb();
+    const rows = await db.getAllAsync<{ item: string }>(
+        `SELECT item FROM library_songs WHERE user_id = ?`,
+        [userId],
+    );
+    return parseItems(rows);
+}
+
+/** Songs looked up by id that Apple returned, for one account. */
+export type LookedUpSongsStore = {
+    /** The saved songs among `ids` newer than `SAVED_SONG_TTL_MS`. */
+    load: (
+        ids: readonly string[],
+        now: number,
+    ) => Promise<Map<string, MusicItem>>;
+    /**
+     * Saves `songs` under the id each was asked for by, then drops expired
+     * songs and the oldest past `SAVED_SONG_CAP`.
+     */
+    save: (
+        songs: readonly { id: string; song: MusicItem }[],
+        now: number,
+    ) => Promise<void>;
+};
+
+export function createLookedUpSongsStore(
+    db: SQLiteDatabase,
+    userId: string,
+): LookedUpSongsStore {
+    return {
+        async load(ids, now) {
+            const found = new Map<string, MusicItem>();
+            for (const chunk of chunked(ids)) {
+                const rows = await db.getAllAsync<{
+                    song_id: string;
+                    item: string;
+                }>(
+                    `SELECT song_id, item FROM looked_up_songs
+                     WHERE user_id = ? AND saved_at >= ?
+                       AND song_id IN (${placeholdersFor(chunk)})`,
+                    [userId, now - SAVED_SONG_TTL_MS, ...chunk],
+                );
+                for (const row of rows) {
+                    const [item] = parseItems([row]);
+                    if (item) found.set(row.song_id, item);
+                }
+            }
+            return found;
+        },
+
+        async save(songs, now) {
+            for (const chunk of chunkedValues(songs)) {
+                await upsertSongs(db, "looked_up_songs", userId, chunk, now);
+            }
+            await db.runAsync(
+                `DELETE FROM looked_up_songs WHERE user_id = ? AND saved_at < ?`,
+                [userId, now - SAVED_SONG_TTL_MS],
+            );
+            // everything past the newest SAVED_SONG_CAP. LIMIT -1 is no limit
+            await db.runAsync(
+                `DELETE FROM looked_up_songs
+                 WHERE user_id = ? AND song_id IN (
+                     SELECT song_id FROM looked_up_songs WHERE user_id = ?
+                     ORDER BY saved_at DESC LIMIT -1 OFFSET ?
+                 )`,
+                [userId, userId, SAVED_SONG_CAP],
+            );
+        },
+    };
+}
+
+/** The account lookups by id save for, set by `SongInitProvider`. */
+let savedSongsUserId: string | null = null;
+
+export function setSavedSongsAccount(userId: string | null) {
+    savedSongsUserId = userId;
+}
+
+/**
+ * The looked up songs store for the signed in account, or null without one.
+ * Opens the database on first use.
+ */
+export async function lookedUpSongsForAccount(): Promise<LookedUpSongsStore | null> {
+    const userId = savedSongsUserId;
+    if (!userId) return null;
+    return createLookedUpSongsStore(await openInitializedSongsDb(), userId);
+}
+
+async function upsertSongs(
+    db: SQLiteDatabase,
+    table: "library_songs" | "looked_up_songs",
+    userId: string,
+    songs: readonly { id: string; song: MusicItem }[],
+    timestamp: number,
+) {
+    if (songs.length === 0) return;
+    const values = songs.map(() => "(?, ?, ?, ?)").join(", ");
+    const params = songs.flatMap(({ id, song }) => [
+        userId,
+        id,
+        JSON.stringify(song),
+        timestamp,
+    ]);
+    await db.runAsync(
+        `INSERT INTO ${table} (user_id, song_id, item, saved_at)
+         VALUES ${values}
+         ON CONFLICT (user_id, song_id) DO UPDATE SET
+             item = excluded.item, saved_at = excluded.saved_at`,
+        params,
+    );
+}
+
+function parseItems(rows: readonly { item: string }[]): MusicItem[] {
+    const items: MusicItem[] = [];
+    for (const row of rows) {
+        try {
+            items.push(JSON.parse(row.item) as MusicItem);
+        } catch {
+            // a row that does not parse is as good as missing
+        }
+    }
+    return items;
+}
+
 function placeholdersFor(ids: readonly string[]) {
     return ids.map(() => "?").join(", ");
 }
 
 /** Splits ids into lists short enough to bind in one statement. */
 function* chunked(ids: readonly string[]) {
-    for (let start = 0; start < ids.length; start += SQL_PARAM_CHUNK) {
-        yield ids.slice(start, start + SQL_PARAM_CHUNK);
+    yield* chunkedValues(ids);
+}
+
+function* chunkedValues<T>(values: readonly T[]) {
+    for (let start = 0; start < values.length; start += SQL_PARAM_CHUNK) {
+        yield values.slice(start, start + SQL_PARAM_CHUNK);
     }
 }

@@ -113,6 +113,51 @@ struct TagCount {
 #[derive(Serialize)]
 pub struct TagMetadata {
     count: usize,
+    /// Up to [`TAG_COVER_COUNT`] album covers from the tag's songs, for the Search tab's tag
+    /// tiles. Read from the stored song metadata, never from Apple, so it costs no Apple
+    /// requests. Empty when none of the tag's songs has stored artwork yet.
+    cover_urls: Vec<String>,
+}
+
+/// How many album covers a tag's metadata carries.
+const TAG_COVER_COUNT: i64 = 4;
+
+#[derive(FromQueryResult)]
+struct TagCover {
+    tag_id: i64,
+    artwork_url: String,
+}
+
+/// Each of the user's tags with up to [`TAG_COVER_COUNT`] distinct album covers from its
+/// songs, the most played across Cadenza first, so a tag shows the albums it is best known
+/// for. One cover per artwork, so a tag on one album shows it once. Songs whose metadata has
+/// no artwork (null, or `''` once Apple had none) are left out.
+fn tag_covers_statement(user_id: Uuid) -> Statement {
+    Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r#"
+        SELECT tag_id, artwork_url FROM (
+            SELECT tag_id, artwork_url,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY tag_id ORDER BY plays DESC, artwork_url
+                   ) AS cover_rank
+            FROM (
+                SELECT applied.tag_id, metadata.artwork_url,
+                       MAX(metadata.total_plays) AS plays
+                FROM user_tags_applied AS applied
+                JOIN metadata_song_tags_applied AS metadata
+                    ON metadata.song_id = applied.song_id
+                WHERE applied.user_id = $1
+                  AND metadata.artwork_url IS NOT NULL
+                  AND metadata.artwork_url <> ''
+                GROUP BY applied.tag_id, metadata.artwork_url
+            ) AS covers
+        ) AS ranked
+        WHERE cover_rank <= $2
+        ORDER BY tag_id, cover_rank
+        "#,
+        [user_id.into(), TAG_COVER_COUNT.into()],
+    )
 }
 
 pub async fn get_user_tags_metadata(
@@ -135,6 +180,9 @@ pub async fn get_user_tags_metadata(
         .into_model::<TagCount>()
         .all(db)
         .await?;
+    let covers = TagCover::find_by_statement(tag_covers_statement(user_id))
+        .all(db)
+        .await?;
 
     let mut res = HashMap::new();
     for TagCount { tag_id, count } in tag_usage_counts {
@@ -142,8 +190,19 @@ pub async fn get_user_tags_metadata(
             tag_id,
             TagMetadata {
                 count: count.unwrap_or(0) as usize,
+                cover_urls: Vec::new(),
             },
         );
+    }
+    // already in rank order, and only for tags the user has applied, which are theirs
+    for TagCover {
+        tag_id,
+        artwork_url,
+    } in covers
+    {
+        if let Some(metadata) = res.get_mut(&tag_id) {
+            metadata.cover_urls.push(artwork_url);
+        }
     }
 
     Ok(res)
@@ -1018,6 +1077,19 @@ pub async fn set_default_tags_on_songs(
 mod tests {
     use super::*;
     use sea_orm::QueryTrait;
+
+    /// The user id and the cover count are bound, not pasted into the SQL, and the covers
+    /// only come from this user's applications.
+    #[test]
+    fn tag_covers_bind_the_user_and_the_count() {
+        let user_id = Uuid::new_v4();
+        let statement = tag_covers_statement(user_id);
+        assert!(statement.sql.contains("applied.user_id = $1"));
+        assert!(statement.sql.contains("cover_rank <= $2"));
+        assert!(!statement.sql.contains(&user_id.to_string()));
+        let values = statement.values.expect("bound values").0;
+        assert_eq!(values.len(), 2);
+    }
 
     /// The removal join has to carry the user id, and the `IS NULL` is what drops
     /// the rows it matched. Without the user id on the join a removal would hide

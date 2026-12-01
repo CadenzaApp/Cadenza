@@ -16,9 +16,17 @@ export type SongInitItem = {
     catalogId?: string;
 };
 
+/**
+ * The id a library song is synced, tagged, and saved under: its catalog id
+ * when it has one, else its library id.
+ */
+export function librarySongId(song: SongInitItem): string {
+    return song.catalogId ?? song.id;
+}
+
 /** One page of a paged MusicKit read. `LibraryResult` fits it. */
-export type SongInitPage = {
-    items: SongInitItem[];
+export type SongInitPage<T extends SongInitItem = SongInitItem> = {
+    items: T[];
     hasNextPage: boolean;
     nextOffset?: number;
 };
@@ -59,10 +67,34 @@ export type InitializedSongsStore = {
     ) => Promise<void>;
 };
 
+/**
+ * The device's saved copy of the library's songs, which screens read instead
+ * of walking Apple Music themselves (`useAllTracksFromLibrary`).
+ * `initialized-songs-db.ts` backs it with SQLite.
+ */
+export type LibraryCopy<T extends SongInitItem = SongInitItem> = {
+    /** Saves each song under its song id, stamped with `timestamp`. */
+    save: (
+        songs: readonly { songId: string; song: T }[],
+        timestamp: number,
+    ) => Promise<void>;
+    /**
+     * Drops songs stamped older than `before`, the ones a complete walk did
+     * not find. Only called after a walk that read the whole library.
+     */
+    dropOlderThan: (before: number) => Promise<void>;
+};
+
 /** What the job reads from and writes to. `song-init.tsx` wires in MusicKit and the backend. */
-export type SongSyncDeps = {
-    getLibrarySongs: (options: PageOptions) => Promise<SongInitPage>;
+export type SongSyncDeps<T extends SongInitItem = SongInitItem> = {
+    getLibrarySongs: (options: PageOptions) => Promise<SongInitPage<T>>;
     store: InitializedSongsStore;
+    /**
+     * Where each page's songs are also saved in full. Optional: without it the
+     * run only syncs ids. A copy that fails to save is logged and skipped, so
+     * it never fails the sync.
+     */
+    libraryCopy?: LibraryCopy<T>;
     /** `PATCH /songs`. */
     editUserSongs: (payload: EditUserSongsPayload) => Promise<unknown>;
     /** Epoch milliseconds. Injected so a test can pin the run's stamp. */
@@ -93,13 +125,32 @@ export type SongSyncResult = {
  *
  * A song is keyed by its catalog id when it has one, the same id tags and
  * queries use.
+ *
+ * With a `libraryCopy`, every song the walk reads is also saved in full on the
+ * device, stamped with the run, and a complete walk drops the saved songs it
+ * did not find. Screens read the library from that copy.
  */
-export async function syncLibrary(deps: SongSyncDeps): Promise<SongSyncResult> {
+export async function syncLibrary<T extends SongInitItem>(
+    deps: SongSyncDeps<T>,
+): Promise<SongSyncResult> {
     const startedAt = deps.now();
 
     const { songIdsToAdd, complete } = await findSongsToAdd(deps, startedAt);
     if (deps.isCancelled()) {
         return { added: 0, removed: 0, complete: false };
+    }
+
+    // the same rule as the removes below: only a walk that saw everything can
+    // tell a song that left the library from one it never reached
+    if (complete && deps.libraryCopy) {
+        try {
+            await deps.libraryCopy.dropOlderThan(startedAt);
+        } catch (error) {
+            console.log(
+                `${LOG_TAG} dropping songs from the saved library failed:`,
+                error,
+            );
+        }
     }
 
     // a walk that stopped early cannot tell a deleted song from an unread
@@ -126,24 +177,43 @@ export async function syncLibrary(deps: SongSyncDeps): Promise<SongSyncResult> {
  * and `user_songs` is the library: In My Library and the Library tab's sorted
  * list both read it.
  */
-async function findSongsToAdd(deps: SongSyncDeps, startedAt: number) {
+async function findSongsToAdd<T extends SongInitItem>(
+    deps: SongSyncDeps<T>,
+    startedAt: number,
+) {
     const songIdsToAdd: string[] = [];
     const seen = new Set<string>();
 
-    const onPage = async (songs: SongInitItem[]) => {
+    const onPage = async (songs: T[]) => {
         // tags key on the catalog id when there is one, same as everywhere
         // else. a song an earlier page already had is skipped
-        const unseen: string[] = [];
+        const unseen: { songId: string; song: T }[] = [];
         for (const song of songs) {
-            const songId = song.catalogId ?? song.id;
+            const songId = librarySongId(song);
             if (seen.has(songId)) continue;
             seen.add(songId);
-            unseen.push(songId);
+            unseen.push({ songId, song });
         }
         if (unseen.length === 0 || deps.isCancelled()) return 0;
 
-        const newSongIds = await deps.store.markSeen(unseen, startedAt);
+        const newSongIds = await deps.store.markSeen(
+            unseen.map(({ songId }) => songId),
+            startedAt,
+        );
         songIdsToAdd.push(...newSongIds);
+
+        // every song, not only new ones, so its details stay current and a
+        // device that synced before the copy existed fills it in
+        if (deps.libraryCopy) {
+            try {
+                await deps.libraryCopy.save(unseen, startedAt);
+            } catch (error) {
+                console.log(
+                    `${LOG_TAG} saving songs to the saved library failed:`,
+                    error,
+                );
+            }
+        }
         return newSongIds.length;
     };
 
@@ -179,8 +249,8 @@ async function findSongsToAdd(deps: SongSyncDeps, startedAt: number) {
  * slower add pass runs. A batch that fails stops the pass: the store still
  * describes what the backend holds, so the next run picks the rest up.
  */
-async function sendInBatches(
-    deps: SongSyncDeps,
+async function sendInBatches<T extends SongInitItem>(
+    deps: SongSyncDeps<T>,
     songIdsToAdd: string[],
     songIdsToRemove: string[],
     timestamp: number,
@@ -242,17 +312,17 @@ function* batched(songIds: readonly string[]) {
  * logs a line per page under `source`. `onPage` returns how many of the
  * page's songs were new, which the line reports.
  */
-async function forEachPage(
+async function forEachPage<T extends SongInitItem>(
     source: string,
-    readPage: (options: PageOptions) => Promise<SongInitPage>,
-    onPage: (items: SongInitItem[]) => Promise<number>,
+    readPage: (options: PageOptions) => Promise<SongInitPage<T>>,
+    onPage: (items: T[]) => Promise<number>,
     isCancelled: () => boolean,
 ) {
     let offset: number | undefined = 0;
 
     while (offset !== undefined && !isCancelled()) {
         const pageOffset = offset;
-        const page: SongInitPage = await readPage({
+        const page: SongInitPage<T> = await readPage({
             limit: SONG_INIT_PAGE_SIZE,
             offset: pageOffset,
         });

@@ -199,20 +199,20 @@ variables), `tailwind.config.js`, and `global.css`. Class merging goes through
 
 ### custom/music-list/
 
-| file                               | role                                                                                                                                                                                                                                                                               |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.tsx`                        | The `MusicList` itself. Owns paging, group headers, selection, density, and the modals.                                                                                                                                                                                            |
-| `music-list-item.tsx`              | One row, plus `MusicListItemSkeleton`.                                                                                                                                                                                                                                             |
-| `tag-fade-rail.tsx`                | Overflow-aware horizontal tag rail whose alpha mask preserves the surface behind it. Taps and long presses act on the row; horizontal drags scroll its tags.                                                                                                                       |
-| `row-tags.tsx`                     | The list's tag reads and a per-list store rows read their own song from, so a tag response re-renders only the rows it changes.                                                                                                                                                    |
-| `music-list-arrange-sheet.tsx`     | The Sort by / Group by / Show top button and its sheet, picking any tag from a searchable `OptionPicker`, and a number field for Show top. The button sits in the bottom row, or top right (`arrangement.placement`), which `TrackCollectionView` picks when it has a back button. |
-| `music-list-section-header.tsx`    | A group's header, which opens and closes it.                                                                                                                                                                                                                                       |
-| `list-windows.ts`                  | The pure row math: an open group's rows 50 at a time, when a group shows more, and which rows' tags to read. Tested.                                                                                                                                                               |
-| `music-list-action-button.tsx`     | One button in the selection toolbar.                                                                                                                                                                                                                                               |
-| `music-list-selection-toolbar.tsx` | The bar that slides up while rows are selected.                                                                                                                                                                                                                                    |
-| `use-music-list-selection.ts`      | Selection state, haptics, and pruning. Tested in `use-music-list-selection.test.ts`.                                                                                                                                                                                               |
-| `selection-utils.ts`               | `reduceMusicListSelection`, the pure reducer behind the hook.                                                                                                                                                                                                                      |
-| `types.ts`                         | `MusicListProps`, `MusicListArrangement`, and the section types, so callers do not import from `index.tsx`.                                                                                                                                                                        |
+| file                               | role                                                                                                                                                                                                                  |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.tsx`                        | The `MusicList` itself. Owns paging, group headers, selection, density, and the modals.                                                                                                                               |
+| `music-list-item.tsx`              | One row, plus `MusicListItemSkeleton`.                                                                                                                                                                                |
+| `tag-fade-rail.tsx`                | Overflow-aware horizontal tag rail whose alpha mask preserves the surface behind it. Taps and long presses act on the row; horizontal drags scroll its tags.                                                          |
+| `row-tags.tsx`                     | The list's tag reads and a per-list store rows read their own song from, so a tag response re-renders only the rows it changes.                                                                                       |
+| `music-list-arrange-sheet.tsx`     | The Sort by / Group by / Show top button and its sheet, picking any tag from a searchable `OptionPicker`, and a number field for Show top. Collection screens keep the button in the bottom row beside the assistant. |
+| `music-list-section-header.tsx`    | A group's header, which opens and closes it.                                                                                                                                                                          |
+| `list-windows.ts`                  | The pure row math: an open group's rows 50 at a time, when a group shows more, and which rows' tags to read. Tested.                                                                                                  |
+| `music-list-action-button.tsx`     | One button in the selection toolbar.                                                                                                                                                                                  |
+| `music-list-selection-toolbar.tsx` | The bar that slides up while rows are selected.                                                                                                                                                                       |
+| `use-music-list-selection.ts`      | Selection state, haptics, and pruning. Tested in `use-music-list-selection.test.ts`.                                                                                                                                  |
+| `selection-utils.ts`               | `reduceMusicListSelection`, the pure reducer behind the hook.                                                                                                                                                         |
+| `types.ts`                         | `MusicListProps`, `MusicListArrangement`, and the section types, so callers do not import from `index.tsx`.                                                                                                           |
 
 Multiselect registers its panel in the shared bottom overlay, but renders its Apply and Remove tags
 popup from the screen: the overlay hides while the keyboard is up, so a popup with a text field
@@ -298,7 +298,10 @@ sitting above a list that owns the scroll.
 `zoom-tile.tsx` exports `ZoomTile`, a pressable that opens an href with the iOS 18 zoom growing
 out of its `artwork`, through `Link.AppleZoom`. With no href it is a plain pressable.
 
-Overflowing tag rails use `MaskedView` with a fixed-width opaque-to-transparent trailing mask.
+On iOS, overflowing tag rails use `MaskedView` with a fixed-width opaque-to-transparent trailing
+mask. Android uses the ScrollView's own `fadingEdgeLength` instead: a `MaskedView` there draws the
+rail into an offscreen bitmap that can come up black while the screen animates away, a black box
+around the tags. The native fade is drawn as transparency too, so it keeps the surface behind.
 Rails that fit skip it: a mask makes iOS draw the row offscreen on every frame it moves, which on
 every row cost the whole app its frame rate. The widths live in refs and only whether they
 overflow is state, so a rail renders again at most once. Do not replace the mask
@@ -464,3 +467,5 @@ Compact duration inputs use a short muted placeholder that fits beside query ope
 `NebulaBackdrop` normally normalizes artwork lightness for readability. Admin
 passes `preserveColors` for its designed accent/OKLab palette; other screens keep
 the default normalization.
+
+`tag-shelf.tsx` shares the artwork tag tiles between Search and Library Tags, ordered by song count descending. Holding a tile gives a medium haptic and opens the shared tag management popup. Library can filter the shelf by a case-insensitive name substring.

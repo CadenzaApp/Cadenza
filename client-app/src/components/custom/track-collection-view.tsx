@@ -95,8 +95,7 @@ type Props = {
     error?: unknown;
     anticipatedTrackCount?: number;
     /**
-     * Floats over the hero, like `FloatingBackButton`. With one, the Sort and
-     * group button moves to the top right corner, opposite it.
+     * Floats over the hero, like `FloatingBackButton`.
      */
     backControl?: ReactNode;
     options?: readonly TrackCollectionOption[];
@@ -276,15 +275,6 @@ export function TrackCollectionView({
                   transform: [{ scale: artworkScale(scrollY.get()) }],
               }
             : {},
-    );
-    // Android starts the fade only after this screen's first frame is laid
-    // out. The list, the masked cover, and the nebula are that frame, so a
-    const cornerArrangement = useMemo(
-        () =>
-            arrangement && backControl
-                ? { ...arrangement, placement: "top-right" as const }
-                : arrangement,
-        [arrangement, backControl],
     );
 
     function playAll() {
@@ -473,7 +463,6 @@ export function TrackCollectionView({
         </View>
     );
     const listHeader = header ?? defaultHeader;
-    // with a back button floating top left, Sort, group, and limit sits opposite it
 
     return (
         <View className="flex-1 bg-background" style={containerStyle}>
@@ -507,7 +496,7 @@ export function TrackCollectionView({
                     emptyContent={listOverlay ?? undefined}
                     highlightTrackId={highlightTrackId}
                     pagination={pagination}
-                    arrangement={cornerArrangement}
+                    arrangement={arrangement}
                     sections={sections}
                     anticipatedTrackCount={anticipatedTrackCount}
                     header={listHeader}

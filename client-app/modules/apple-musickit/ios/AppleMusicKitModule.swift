@@ -217,6 +217,21 @@ public class AppleMusicKitModule: Module {
         return "#" + trimmed.prefix(6)
     }
 
+    /// Runs a MusicKit request. MusicKit throws its own error for an HTTP
+    /// failure, which reaches JS as an opaque "MusicDataRequest.Error error 1".
+    /// A 429 (too many requests) is rethrown the way the REST path reports it,
+    /// "Apple Music API error (429)", so JS pauses reads the same way for
+    /// both. Anything else is rethrown unchanged.
+    private func musicKitResponse<T>(_ send: () async throws -> T) async throws -> T {
+        do {
+            return try await send()
+        } catch let error as MusicDataRequest.Error where error.status == 429 {
+            throw MusicKitException(
+                name: "ERR_APPLE_MUSIC_API",
+                reason: "Apple Music API error (429): \(error.localizedDescription)")
+        }
+    }
+
     private func formatSong(_ song: Song, playbackType: String) -> [String: Any] {
         let isLibrary = playbackType == "librarySong"
         var dict: [String: Any] = [
@@ -1157,7 +1172,9 @@ public class AppleMusicKitModule: Module {
             var request = MusicCatalogSearchRequest(term: query, types: searchTypes)
             request.limit = limit
             request.offset = offset
-            let response = try await request.response()
+            let response = try await self.musicKitResponse { [request] in
+                try await request.response()
+            }
 
             if requestedTypes.contains("songs") {
                 result["songs"] = response.songs.map { formatSong($0, playbackType: "song") }
@@ -1208,7 +1225,9 @@ public class AppleMusicKitModule: Module {
                 // albums and artists are not loaded by default, and albumID and
                 // artistId are read off them
                 request.properties = [.albums, .artists]
-                let response = try await request.response()
+                let response = try await self.musicKitResponse { [request] in
+                    try await request.response()
+                }
 
                 let catalogFormatted = response.items.map { self.formatSong($0, playbackType: "song") }
                 fetchedResults.append(contentsOf: catalogFormatted)

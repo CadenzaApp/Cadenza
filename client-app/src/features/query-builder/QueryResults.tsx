@@ -250,7 +250,7 @@ export default function QueryResults({
                 summary={
                     rerunning
                         ? "Rerunning..."
-                        : trackSummary && !capped
+                        : trackSummary
                           ? ""
                           : matchCountLabel(matchCount, capped)
                 }

@@ -23,7 +23,7 @@ the user's choice.
 | `play-queue.ts`               | `mapInOrder` and `concatUnique`, for one queue built from several lists. Tested.                                                                                                                                                                               |
 | `use-play-lists.ts`           | `usePlayLists`: Play and Shuffle across many song lists (saved queries, shared playlists). Reads them a few at a time, each song once, at most 500.                                                                                                            |
 | `recently-added.tsx`          | `RecentlyAddedGrid`, the paged artwork grid that owns the screen scroll and reports it with `useScreenScroll`. Collection tiles open with the native zoom (`ZoomTile`).                                                                                        |
-| `tags-view.tsx`               | Every tag as a pill, opening `/tag/:tagId`. The Tags category's body.                                                                                                                                                                                          |
+| `tags-view.tsx`               | Every tag as a shared artwork tile, sorted by song count descending, opening `/tag/:tagId`. The Tags category's body.                                                                                                                                          |
 
 ## How it works
 
@@ -56,7 +56,7 @@ enabled instead of silently missing for everyone who saved a selection before it
 legacy shape was a bare array, and `LEGACY_KNOWN_CATEGORIES` is what it was choosing among.
 
 `/library/category/:kind` is one screen for every category, and each category is its own body
-component, so only the open one reads anything. Every list but Tags starts with
+component, so only the open one reads anything. Tags has an immediate, case-insensitive name search above its artwork tiles. Every other list starts with
 `LibraryListHeader`, inside the list so it scrolls with the rows, the way Apple Music lays it out:
 
 | category  | search                                                                              | Play / Shuffle queue                                            |
@@ -112,7 +112,10 @@ scrolling can minimize the native tab bar and move the player inline.
 ## Connects to
 
 - `@/lib/musickit-hooks` for the library reads, their `*SearchPages` searches, and
-  `readAllLibrarySongs` / `readAllCollectionSongs` for Play.
+  `readSavedLibrarySongs` / `readAllCollectionSongs` for Play. Songs queues the whole library
+  from the copy the library sync saves on the device, in Apple's order (newest additions first
+  on iOS, by title on Android), so it makes no Apple requests; it walks Apple Music with
+  `readAllLibrarySongs` only while nothing is saved yet.
 - `@/lib/play-all::usePlayAll` for Play and Shuffle.
 - `@/lib/routes/saved-queries` for Queries.
 - `@/components/custom/artist-list::ArtistList` for the Artists category body.

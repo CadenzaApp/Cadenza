@@ -85,6 +85,11 @@ test("collection totals use every matching song and the shared album duration fo
         "1 song, 1 hour 1 minute",
     );
     assert.equal(collectionSummary([], 0), "0 songs");
+    // a capped query says its count rather than the number that came back
+    assert.equal(
+        collectionSummary([track("one", "", 3660)], 1070, "999+ songs"),
+        "999+ songs, 1 hour 1 minute",
+    );
 });
 
 const song: MusicItem = {

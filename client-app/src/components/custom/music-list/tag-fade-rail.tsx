@@ -1,7 +1,7 @@
 import MaskedView from "@react-native-masked-view/masked-view";
 import { LinearGradient } from "expo-linear-gradient";
 import { memo, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 
 import { TagPill } from "@/components/custom/tag-pill";
 import { activityTagDisplayValue, unownedDefaultTags } from "@/lib/tag-values";
@@ -109,6 +109,11 @@ export const TagFadeRail = memo(function TagFadeRail({
         return leadPillFirst(all, lead);
     }, [activityTags, lead, orderedTags]);
     const fadeWidth = compact ? 16 : 24;
+    // Android fades the right edge itself (`fadingEdgeLength`). A MaskedView
+    // there draws the rail into an offscreen bitmap, and while the screen
+    // animates away that bitmap can come up black, a black box around the
+    // tags. iOS still masks, so it never needs to measure either way there
+    const nativeFade = Platform.OS === "android";
     // only a rail whose tags run past its edge gets the mask: a mask makes
     // iOS draw the row offscreen, every frame it moves. the widths live in
     // refs and only the yes or no is state, so a rail renders again at most
@@ -116,6 +121,7 @@ export const TagFadeRail = memo(function TagFadeRail({
     const widths = useRef({ viewport: 0, content: 0 });
     const [overflows, setOverflows] = useState(false);
     const remeasure = () => {
+        if (nativeFade) return;
         const { viewport, content } = widths.current;
         setOverflows(viewport > 0 && content - fadeWidth > viewport);
     };
@@ -126,6 +132,10 @@ export const TagFadeRail = memo(function TagFadeRail({
             directionalLockEnabled
             nestedScrollEnabled
             showsHorizontalScrollIndicator={false}
+            // Android draws it only while there is more to scroll that way
+            fadingEdgeLength={
+                nativeFade ? { start: 0, end: fadeWidth } : undefined
+            }
             onContentSizeChange={(width) => {
                 widths.current.content = width;
                 remeasure();

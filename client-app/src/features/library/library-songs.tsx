@@ -10,10 +10,12 @@ import { useRailActions } from "@/lib/use-rail-actions";
 import { ErrorNotice } from "@/components/custom/error-notice";
 import { MusicList } from "@/components/custom/music-list";
 import { Text } from "@/components/ui/text";
+import { useAccount } from "@/lib/account";
 import { useAppleMusic } from "@/lib/apple-music-auth";
 import { useArrangedTrackList } from "@/lib/arranged-track-list";
 import {
     readAllLibrarySongs,
+    readSavedLibrarySongs,
     useAllTracksFromLibrary,
     useLibrarySongSearchPages,
     usePagedTracksForSongIds,
@@ -51,6 +53,7 @@ const DEFAULT_MULTI_SELECT_CONFIG = {} as const;
  */
 export function LibrarySongs() {
     const { isConnected } = useAppleMusic();
+    const accountId = useAccount().account?.id;
     const { showAllTagged, ready, saving, saveError, setShowAllTagged } =
         useLibrarySongPreferences();
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -131,7 +134,8 @@ export function LibrarySongs() {
     });
 
     // what Play and Shuffle queue: the search results loaded so far, what a
-    // sorted list shows, or else the whole library in Apple's order
+    // sorted list shows, or else the whole library in Apple's order, read from
+    // the copy the sync saves on the device rather than walked from Apple
     const resolveQueue = useCallback(async (): Promise<MusicItem[]> => {
         if (searching && !showAllTagged) return results.items;
         if (widened)
@@ -139,8 +143,11 @@ export function LibrarySongs() {
                 ? widenedTracks
                 : resolveWidenedTracks(widenedQuery.matchedSongIds);
         if (usingBackend) return uniqueBy(arrangedSongs.shownTracks, identity);
-        return readAllLibrarySongs(APPLE_LIBRARY_ORDER);
+        return accountId
+            ? readSavedLibrarySongs(accountId, APPLE_LIBRARY_ORDER)
+            : readAllLibrarySongs(APPLE_LIBRARY_ORDER);
     }, [
+        accountId,
         arrangedSongs.shownTracks,
         identity,
         results.items,

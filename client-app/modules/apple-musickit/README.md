@@ -121,6 +121,13 @@ code and Apple's response body dropped. Android throws its own `MusicKitExceptio
 a `CodedException`, with the same `ERR_` names as iOS. Android `authorize` resolves `failed` with
 a reason (for example, no Apple Music app installed) instead of rejecting.
 
+A REST failure reaches JS as `ERR_APPLE_MUSIC_API: Apple Music API error (<status>): <body>`, and
+JS reads the status out of the parentheses. A MusicKit framework request (`MusicCatalogSearchRequest`,
+`MusicCatalogResourceRequest`) throws its own `MusicDataRequest.Error`, which reaches JS as an opaque
+"MusicDataRequest.Error error 1" with no status. `getSongInfo` and `catalogSearch` run theirs through
+`musicKitResponse`, which rethrows a 429 in the REST shape so JS pauses reads for it the same way.
+Any other MusicKit error is rethrown unchanged.
+
 Android catalog and library reads share one OkHttp client and run on their own
 IO pool. Expo's default async queue is a single thread, and closing the
 connection after every call forced a new handshake, so one Apple Music read

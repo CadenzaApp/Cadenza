@@ -51,7 +51,9 @@ native module directly.
 | `explicit-filter.ts`            | `withoutExplicit`, import-free and tested. `use-visible-items.ts` wires it to the Hide explicit content setting as `useVisibleItems` / `useHideExplicit`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `color-math.ts`                 | `hsvToHex`, `hexToHsv`, `normalizeHex` for the color picker. Import-free, tested. `swatch-slots.ts` holds the slot rules (add, remove, what stays selected). `swatch-sets.ts` lists every saved grid and `use-swatch-set.ts` wires one to `/settings`. Both rule files are tested.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `song-init-job.ts`              | Import-free, tested library sync job: walks Apple Music, diffs it against the local record, and sends the difference to `PATCH /songs`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `initialized-songs-db.ts`       | The expo-sqlite `initialized_songs` table, the device's record of what `user_songs` holds. Opens the database and hands the job an `InitializedSongsStore`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `saved-songs.ts`                | Import-free, tested lookup by id through the songs saved on the device (`readThroughSaved`), with the 7 day expiry and the 10,000 song cap. The SQLite side is in `initialized-songs-db.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `limit-concurrency.ts`          | Import-free, tested `limitConcurrency(max)`: runs at most `max` async calls at once, the rest in order. Caps the Apple lookups by id.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `initialized-songs-db.ts`       | The expo-sqlite library database: `initialized_songs`, the device's record of what `user_songs` holds; `library_songs`, the library's songs in full, which the sync saves and screens read; and `looked_up_songs`, songs saved from lookups by id. Opens the database and hands out the stores for each.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `interest-play-tracker.tsx`     | `InterestPlayTracker`, which gives 1 interest point to a song's artist and each genre once that song has played for 5 seconds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `interest-score-deltas.ts`      | The `PATCH /social/interests/update` deltas one play of a song is worth, from its artist and genres. Only type imports, tested in `interest-score-deltas.test.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `interest-decay.tsx`            | `InterestDecay`, which sends one `PATCH /social/interests/decay` per app launch once someone is signed in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -109,6 +111,8 @@ native module directly.
 | `query-json.ts`                 | The tag query wire format: `QueryJSON`, `QueryJSONNode`, `FilterJSON`, `FilterOp`, plus the pure `positiveQueryTagNames`, `queryTagIds` and `describeQuery`. Import-free apart from types, so it stays testable under `node --test`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `tag-values.ts`                 | Per-type tag helpers: `TAG_TYPES`, labels, descriptions, `TAG_TYPE_ICONS`, value validation, canonicalization, formatting, the date-only helpers, `unownedDefaultTags`, and the activity tag helper `activityTagDisplayValue`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `app-error.ts`                  | `classifyError`, turning any thrown value into an `AppError` with a title, a sentence, and an optional way out. Tested in `app-error.test.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `apple-music-pause.ts`          | Import-free, tested pause every Apple Music read on the phone shares after a 429. See the Apple Music notes below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `swr-retry.ts`                  | `onErrorRetry`, SWR's retry set on the root `SWRConfig`. A rate limited Apple Music read waits for the pause to end; every other error keeps SWR's own retry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `utils.ts`                      | `cn()`, the clsx + tailwind-merge helper.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## The SWR wrappers
@@ -345,11 +349,21 @@ else in a batch moves those values.
 keys like `["MusicKit.getSongInfo", ids]`. `useSongFavoriteStatus` and `useCollectionFavoriteStatus`
 are the optimistic updates in the codebase, both with `rollbackOnError`. `useCollectionInfo`
 fetches an album/playlist's own metadata (title, artwork, `shareUrl`). `useCollectionSongs`
-pages a detail screen, while `useAllTracksFromLibrary` walks every song page into one cached
-copy of the library. That walk is a request per 100 songs plus one each to fill them in, so it
-never revalidates on mount, focus, or reconnect; only a new Apple Music session refetches it.
-`useTracksForSongIds` is what turns backend song ids into tracks: it
-resolves what that cached library holds and sends the rest to `getSongInfo`.
+pages a detail screen, while `useAllTracksFromLibrary` holds the whole library as one cached
+read. It reads the copy the library sync saves on the device (`library_songs`), never Apple
+Music: walking Apple for it cost a request per 100 songs plus one each to fill them in, the
+first time each launch a screen needed it. It is as fresh as the last sync, and empty until a
+sync has saved one. It never revalidates on mount, focus, or reconnect; the sync reloads it in
+place after it saves (`refreshSavedLibrary`). `useTracksForSongIds` is what turns backend song
+ids into tracks: it resolves what that saved library holds and sends the rest to `getSongInfo`.
+Lookups by id go to Apple in chunks of 300 ids, Apple's cap for catalog songs, and one size
+everywhere so a chunk already answered is asked for the same way again and reused from SWR's
+cache. At most three go to Apple at once, app wide (`limit-concurrency.ts`), however many
+chunks a long list asks for. Every lookup by id in this file (`readSongsById`) checks
+`looked_up_songs` first: songs Apple
+returned for a lookup in the last 7 days, at most 10,000 per account, newest kept. Only the ids
+not there are asked of Apple, and what comes back is saved (`saved-songs.ts`). A saved copy that
+fails to read or write is logged and the lookup asks Apple as before.
 Library readers share one ID index per cached library snapshot. Old snapshots and their indexes
 can be collected after refresh. Query totals reuse complete stored duration metadata before
 asking Apple; visible rows retain independent paging. Small music-list artwork uses a 200x200
@@ -528,8 +542,8 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
 - `AppleMusicProvider` exposes `sessionExpired`, set when Apple rejects a request with the
   current credentials. It does not prove the music-user token itself expired. Every Apple
   Music read goes through `readAppleMusic()` (`apple-music-read.ts`). It retries Apple failing
-  on its side (5xx), throttling (429), and dropped connections up to three times with backoff
-  and jitter (`retry.ts`), retries `ERR_APPLE_MUSIC_AUTH` once, and if that fails too calls
+  on its side (5xx) and dropped connections up to three times with backoff and jitter
+  (`retry.ts`), retries `ERR_APPLE_MUSIC_AUTH` once, and if that fails too calls
   `reportAppleMusicAuthFailure()`. Writes do not go through it: sent twice, they could happen
   twice. For a session that was connected, that first asks for a new
   token with `Auth.refreshUserToken`, which on iOS needs no prompt; success swaps it in and bumps
@@ -539,8 +553,20 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
   `AppleMusicSessionGuard` turns into the reconnect page. Reads capture
   an auth generation, so a failure from before reconnect cannot clear a newer session;
   reconnect waits for any pending credential reset. A new Apple Music read that skips
-  `readAppleMusic()` gets no retry, and keeps replaying rejected credentials instead of
-  prompting a reconnect.
+  `readAppleMusic()` gets no retry, ignores the rate limit pause, and keeps replaying rejected
+  credentials instead of prompting a reconnect.
+- A 429 (too many requests) is never retried straight away. Apple counts requests against the
+  developer token that every phone and the backend share, so retrying only adds to the count.
+  Instead a 429 pauses every Apple Music read on the phone (`apple-music-pause.ts`): 15 seconds,
+  doubling while Apple keeps refusing, up to 5 minutes, and back to 15 seconds once a read goes
+  through. During a pause `readAppleMusic()` throws `ERR_APPLE_MUSIC_PAUSED` without asking
+  Apple, which `classifyError` shows as "Apple Music is busy". The library sync passes
+  `whenPaused: "wait"` and sits the pause out instead, giving up after five. SWR retries a rate
+  limited read only after the pause ends, at most three times, spread over a few seconds
+  (`swr-retry.ts`). The grouped list loader waits the pause out too, without spending a chunk's
+  tries. On iOS, MusicKit's own catalog requests report a 429 the same way as the REST ones; see
+  the native module's README. The extra request the iOS library read makes per page to fill in
+  each song still swallows its own 429 natively, so it does not start the pause.
 - Handled errors log through `logHandledError` (`log.ts`), which uses `console.log`. A dev build
   turns every `console.error` into a red overlay, so `console.error` is for bugs, not for a
   failure the screen already shows cleanly.
@@ -561,10 +587,18 @@ react-navigation `useScrollToTop` subscription remains as a cross-platform fallb
   means authorized **and** holding a user token. `ensureConnected()` before any playback call.
 - `SongInitProvider` runs after account and Apple Music authorization. It walks the library songs
   and syncs them into the backend's `user_songs`, which is what queries run over. One run at a time, tied to its account and Apple Music session: `syncNow`
-  joins a matching run, and a run for an old account or session is cancelled. After a manual sync,
-  `refreshLibrary()` revalidates mounted library reads in place (same keys, pages kept). It no
-  longer generates default tags: the backend does that lazily, the first time something reads a
-  song's default tags.
+  joins a matching run, and a run for an old account or session is cancelled. It decides once per
+  account and session whether to run on its own (`last-synced.ts::shouldAutoSync`): not within 6
+  hours of a complete sync on this device, nor within 15 minutes of a failed or partial one, since
+  every sync reads the whole library from Apple and Apple rate limits the token all of Cadenza
+  shares. Both stamps are per account on the device (`last-synced-store.ts`). A session the user
+  signed into while the app was open (`sessionOrigin` `"signed-in"` on `useAppleMusic()`) always
+  syncs, since it may be a different Apple account; one restored at launch or renewed silently
+  waits like any other. `syncNow` runs whenever it is asked, and afterwards calls `refreshLibrary()`, which reloads the
+  library lists that are open (the pages they have loaded) and the saved library. The automatic
+  sync does not, since nothing has loaded yet at launch. It no longer
+  generates default tags: the backend does that lazily, the first time something reads a song's
+  default tags.
 - `PlaybackProvider` hands the queue to the native player (`playSongQueue`, `appendSongQueue`)
   and mirrors it, since the snapshot reports the current track but not its position in the
   queue. It finds the index by matching the snapshot track against the mirrored list, searching
@@ -611,6 +645,17 @@ One run:
 
 `initialized_songs` is `(user_id, song_id, initialized_at)`, keyed on `(user_id, song_id)`, with
 an index on `song_id` and one on `(user_id, initialized_at)` for the stale scan.
+
+The same walk also saves every song it reads, in full, into `library_songs`
+`(user_id, song_id, item, saved_at)` in the same database (`createLibraryCopyStore`), keyed by
+the same song id and stamped with the run. Every song, not only new ones, so details stay
+current. A complete walk then drops rows stamped older than the run, the songs that left the
+library. Saving is never allowed to fail the sync. This copy is what `useAllTracksFromLibrary`
+reads, so screens never walk Apple Music for the library themselves. A device that synced
+before the copy existed has no `cadenza.library-copy-at` stamp, so it syncs once more on its own,
+whatever the 6 hour wait says, to fill it. `looked_up_songs`, with the same columns, is the
+cache of songs looked up by id described under the SWR wrappers. Both are per account; the
+account lookups save for is set by `SongInitProvider` (`setSavedSongsAccount`).
 
 `song-init.tsx::SongInitProvider` wires the job to MusicKit, `useEditUserSongs`, the SQLite
 store, cancellation, and the "Syncing with Apple Music" task. The job is imperative rather than

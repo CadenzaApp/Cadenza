@@ -21,6 +21,7 @@ import {
     PLAYER_SIDE_INSET,
     PLAYER_CONTROL_SIZE,
     PLAYER_ROW_GAP,
+    OVERLAY_GAP,
     SEARCH_DOCK_X,
 } from "@/lib/screen-overlay-geometry";
 
@@ -31,6 +32,7 @@ import { useBottomSelectionOverlay } from "@/lib/bottom-selection-overlay";
 
 import {
     GLASS_TAB_BAR,
+    useAssistantRaised,
     useBottomBarsHidden,
     usePlayerHostActive,
     useBottomRowAction,
@@ -129,6 +131,9 @@ function MediaPlayerRow({
     // Always the row's rightmost control, except while the multiselect
     // toolbar takes the row.
     const assistantVisible = !barsHidden && !selectionVisible;
+    // a screen can ask for the assistant one slot up, over its own control at
+    // the row's right end (`useRaiseAssistantButton`)
+    const assistantRaised = useAssistantRaised();
     const { width: windowWidth } = useWindowDimensions();
     const [selectionPanel, setSelectionPanel] = useState({
         source: selectionContent,
@@ -252,14 +257,32 @@ function MediaPlayerRow({
     // slides back into view.
     const assistantX = useSharedValue(SORT_OFFSCREEN_X);
     const sortShift = useSharedValue(0);
+    const assistantLift = useSharedValue(0);
     useEffect(() => {
         assistantX.set(
             withSpring(assistantVisible ? 0 : SORT_OFFSCREEN_X, SORT_SPRING),
         );
+        // a raised assistant leaves the row's right end to the sort control
         sortShift.set(
-            withSpring(assistantVisible && sortVisible ? 1 : 0, SORT_SPRING),
+            withSpring(
+                assistantVisible && sortVisible && !assistantRaised ? 1 : 0,
+                SORT_SPRING,
+            ),
         );
-    }, [assistantVisible, sortVisible, assistantX, sortShift]);
+        assistantLift.set(
+            withSpring(
+                assistantRaised ? PLAYER_CONTROL_SIZE + OVERLAY_GAP : 0,
+                SORT_SPRING,
+            ),
+        );
+    }, [
+        assistantVisible,
+        assistantRaised,
+        sortVisible,
+        assistantX,
+        sortShift,
+        assistantLift,
+    ]);
     const assistantStyle = useAnimatedStyle(() => ({
         transform: [
             {
@@ -277,7 +300,8 @@ function MediaPlayerRow({
                         circleStack.get(),
                         hasPlayer,
                     ) +
-                    (PLAYER_CONTROL_SIZE * (1 - sortScale.get())) / 2,
+                    (PLAYER_CONTROL_SIZE * (1 - sortScale.get())) / 2 -
+                    assistantLift.get(),
             },
             { scale: sortScale.get() },
         ],

@@ -197,7 +197,9 @@ function ArrangeSheet({
     const pickingValue = picking === "sort" ? value.sort : value.group;
 
     return (
-        <ModalPopup visible onClose={onClose} title="Sort, group, and limit">
+        // Show top is a text field at the bottom of the card: the popup moves
+        // up out of the keyboard's way so what is typed stays in view
+        <ModalPopup visible keyboardAware onClose={onClose}>
             <View className="gap-4 pt-1">
                 <ChoiceRow
                     title="Sort by"
@@ -213,13 +215,6 @@ function ArrangeSheet({
                         setDirection("group", direction)
                     }
                 />
-                {value.group ? (
-                    <Text className="text-xs text-muted-foreground">
-                        One section for each{" "}
-                        {fieldLabel(value.group.field).toLowerCase()} value.
-                        Sort by orders the songs inside each.
-                    </Text>
-                ) : null}
                 <LimitRow
                     limit={value.limit}
                     onChange={(limit) => onChange({ ...value, limit })}
@@ -346,7 +341,9 @@ function LimitRow({
             <Text className="text-sm font-semibold uppercase text-muted-foreground">
                 Show top
             </Text>
-            <View className="flex-row items-center gap-2">
+            {/* the clear button sits inside the field's right edge, so the
+                field keeps its width whether or not there is a number */}
+            <View className="justify-center">
                 <Input
                     value={draft}
                     onChangeText={(text) => setDraft(text.replace(/\D/g, ""))}
@@ -356,7 +353,7 @@ function LimitRow({
                     keyboardType="number-pad"
                     returnKeyType="done"
                     accessibilityLabel="Show top, number of songs"
-                    className="h-12 flex-1 rounded-lg border border-border bg-background"
+                    className="h-12 rounded-lg border border-border bg-background pr-11"
                 />
                 {limit !== null || draft !== "" ? (
                     <Pressable
@@ -366,13 +363,14 @@ function LimitRow({
                         }}
                         accessibilityRole="button"
                         accessibilityLabel="Show all songs"
-                        hitSlop={8}
-                        className="h-12 w-12 items-center justify-center rounded-lg active:bg-accent"
+                        hitSlop={6}
+                        className="absolute right-1.5 h-9 w-9 items-center justify-center rounded-full active:opacity-50"
                     >
                         <Ionicons
                             name="close-circle"
-                            size={22}
+                            size={20}
                             color={colors.text}
+                            style={{ opacity: 0.45 }}
                         />
                     </Pressable>
                 ) : null}

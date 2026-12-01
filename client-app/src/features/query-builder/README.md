@@ -98,8 +98,10 @@ A query runs over every song Cadenza knows, not just the library (see the query 
   in that order, the user's own or not. The choice is never saved: the screen opens with both at
   None every time.
 - Counts with `matchCountLabel`, which reads `999+ songs` from 1000 matches up, and whenever the
-  backend capped the songs from outside the user's own at 1000. A footer says when the list is
-  complete or capped.
+  backend capped the songs from outside the user's own at 1000. Once every song is looked up, one
+  summary line takes over with the count and total length, like `1070 songs, 68 hours 33
+minutes`; a capped query keeps its `999+ songs` there rather than the number that came back.
+  A footer says when the list is complete or capped.
 - Unsorted, plays every song that is certainly the user's own (`certain`), loaded or not, plus
   the others already loaded, in list order (`queryQueueIds`, then `resolveTracks`). Sorted or
   grouped, plays only the songs the list has shown. A second tap while that

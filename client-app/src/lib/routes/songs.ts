@@ -67,6 +67,12 @@ const EMPTY_TAGS_BY_SONG: Record<string, AppliedTag[]> = {};
  * `useActivityTagsOnSongs` read, so the rows have them the moment they appear.
  * Suggested tags are left alone: reading them for a song that has none asks
  * the backend to generate them, which is an LLM call per song.
+ *
+ * One `TAGS_ON_SONGS_BATCH_SIZE` slice at a time, its tags and activity tags
+ * together, so a caller handing over a few hundred songs (a grouped list's
+ * 300 song lookup) sends the backend two requests at once rather than every
+ * batch in one burst. The server turns away requests past its concurrency
+ * cap, for every user, so one phone's burst would fail other people's reads.
  */
 export function useWarmRowTags() {
     const { account } = useAccount();
@@ -76,24 +82,34 @@ export function useWarmRowTags() {
             if (!accountId || songIds.length === 0) return;
             const ids = [...new Set(songIds.filter(Boolean))];
             const toBody = (song_ids: string[]) => ({ song_ids });
-            await Promise.all([
-                warmAPIDataBatched(
-                    accountId,
-                    "/songs/local-tags/batch",
-                    ids,
-                    TAGS_ON_SONGS_BATCH_SIZE,
-                    toBody,
-                ),
-                activity
-                    ? warmAPIDataBatched(
-                          accountId,
-                          "/songs/activity-tags/batch",
-                          ids,
-                          TAGS_ON_SONGS_BATCH_SIZE,
-                          toBody,
-                      )
-                    : undefined,
-            ]);
+            for (
+                let start = 0;
+                start < ids.length;
+                start += TAGS_ON_SONGS_BATCH_SIZE
+            ) {
+                const slice = ids.slice(
+                    start,
+                    start + TAGS_ON_SONGS_BATCH_SIZE,
+                );
+                await Promise.all([
+                    warmAPIDataBatched(
+                        accountId,
+                        "/songs/local-tags/batch",
+                        slice,
+                        TAGS_ON_SONGS_BATCH_SIZE,
+                        toBody,
+                    ),
+                    activity
+                        ? warmAPIDataBatched(
+                              accountId,
+                              "/songs/activity-tags/batch",
+                              slice,
+                              TAGS_ON_SONGS_BATCH_SIZE,
+                              toBody,
+                          )
+                        : undefined,
+                ]);
+            }
         },
         [accountId],
     );
