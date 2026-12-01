@@ -9,6 +9,7 @@ import {
 import type {
     EditUserSongsPayload,
     InitializedSongsStore,
+    LibraryCopy,
     SongInitItem,
     SongInitPage,
     SongSyncDeps,
@@ -269,4 +270,80 @@ test("a source whose offset does not advance stops instead of looping", async ()
     assert.equal(result.complete, false);
     assert.deepEqual(calls.patches, [{ add: ["a"], remove: [] }]);
     assert.ok(rows.has("gone"));
+});
+
+/** `initialized-songs-db.ts`'s saved library without the SQLite. */
+function fakeCopy(
+    initial: Record<string, number> = {},
+    { failing = false }: { failing?: boolean } = {},
+) {
+    const rows = new Map<string, { song: SongInitItem | null; at: number }>(
+        Object.entries(initial).map(([songId, at]) => [
+            songId,
+            { song: null, at },
+        ]),
+    );
+    const copy: LibraryCopy = {
+        async save(songs, timestamp) {
+            if (failing) throw new Error("save failed");
+            for (const { songId, song } of songs) {
+                rows.set(songId, { song, at: timestamp });
+            }
+        },
+        async dropOlderThan(before) {
+            if (failing) throw new Error("drop failed");
+            for (const [songId, row] of rows) {
+                if (row.at < before) rows.delete(songId);
+            }
+        },
+    };
+    return { copy, rows };
+}
+
+test("every song the walk reads is saved under its sync id", async () => {
+    const { copy, rows } = fakeCopy();
+    const { store } = fakeStore({ a: 1 });
+    const { deps } = fakeDeps({
+        library: [song("i.a", { catalogId: "a" }), song("i.b")],
+        store,
+        now: 5000,
+    });
+
+    await syncLibrary({ ...deps, libraryCopy: copy });
+
+    // the song the backend already had is saved too, not only the new one
+    assert.deepEqual([...rows.keys()], ["a", "i.b"]);
+    assert.deepEqual(rows.get("a"), {
+        song: { id: "i.a", catalogId: "a" },
+        at: 5000,
+    });
+});
+
+test("a complete walk drops saved songs it did not find", async () => {
+    const { copy, rows } = fakeCopy({ gone: 1 });
+    const { deps } = fakeDeps({ library: [song("a")], now: 5000 });
+
+    await syncLibrary({ ...deps, libraryCopy: copy });
+
+    assert.deepEqual([...rows.keys()], ["a"]);
+});
+
+test("a walk that failed keeps every saved song", async () => {
+    const { copy, rows } = fakeCopy({ kept: 1 });
+    const { deps } = fakeDeps({ failing: true, now: 5000 });
+
+    const result = await syncLibrary({ ...deps, libraryCopy: copy });
+
+    assert.equal(result.complete, false);
+    assert.deepEqual([...rows.keys()], ["kept"]);
+});
+
+test("a saved library that fails to save does not fail the sync", async () => {
+    const { copy } = fakeCopy({}, { failing: true });
+    const { deps, calls } = fakeDeps({ library: [song("a"), song("b")] });
+
+    const result = await syncLibrary({ ...deps, libraryCopy: copy });
+
+    assert.deepEqual(result, { added: 2, removed: 0, complete: true });
+    assert.deepEqual(calls.patches, [{ add: ["a", "b"], remove: [] }]);
 });

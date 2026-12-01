@@ -9,6 +9,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const SYNCED_PREFIX = "cadenza.last-synced-at";
 const FAILED_PREFIX = "cadenza.last-sync-failed-at";
+const COPY_PREFIX = "cadenza.library-copy-at";
 
 async function loadStamp(key: string): Promise<number | null> {
     try {
@@ -52,4 +53,20 @@ export function saveLastFailedSyncAt(
     failedAt: number,
 ): Promise<void> {
     return saveStamp(`${FAILED_PREFIX}:${accountId}`, failedAt);
+}
+
+/**
+ * Epoch milliseconds of the last complete sync that also saved the library on
+ * the device, or null for none. A device that synced before the saved library
+ * existed has a sync stamp but not this one, and syncs again to fill it.
+ */
+export function loadLibraryCopyAt(accountId: string): Promise<number | null> {
+    return loadStamp(`${COPY_PREFIX}:${accountId}`);
+}
+
+export function saveLibraryCopyAt(
+    accountId: string,
+    savedAt: number,
+): Promise<void> {
+    return saveStamp(`${COPY_PREFIX}:${accountId}`, savedAt);
 }

@@ -18,15 +18,20 @@ import { ACTIVITY_TAG_READS } from "./routes/activity-tag-reads";
 import { useAppleMusic } from "./apple-music-auth";
 import {
     createInitializedSongsStore,
+    createLibraryCopyStore,
     openInitializedSongsDb,
+    setSavedSongsAccount,
 } from "./initialized-songs-db";
 import { shouldAutoSync } from "./last-synced";
 import {
     loadLastFailedSyncAt,
     loadLastSyncedAt,
+    loadLibraryCopyAt,
     saveLastFailedSyncAt,
     saveLastSyncedAt,
+    saveLibraryCopyAt,
 } from "./last-synced-store";
+import { refreshSavedLibrary } from "./musickit-hooks";
 import { readAppleMusic } from "./apple-music-read";
 import { useEditUserSongs } from "./routes/songs";
 import { LOG_TAG, syncLibrary } from "./song-init-job";
@@ -114,12 +119,15 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         accountId: string;
         syncedAt: number | null;
         failedAt: number | null;
+        /** The last complete sync that also saved the library on the device. */
+        copyAt: number | null;
     } | null>(null);
     const accountStamps =
         stamps && stamps.accountId === accountId ? stamps : null;
     const stampsLoaded = accountStamps !== null;
     const lastSyncedAt = accountStamps?.syncedAt ?? null;
     const lastFailedAt = accountStamps?.failedAt ?? null;
+    const libraryCopyAt = accountStamps?.copyAt ?? null;
     const currentRun = useRef<SyncRun | null>(null);
     // the account and session the automatic sync last decided for, so it
     // decides once per session rather than on every render that changes
@@ -130,15 +138,21 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
     const canSync = Boolean(accountId && syncAllowed && MusicKit.isAvailable());
     const owner = `${accountId}:${sessionRevision}`;
 
+    // lookups by id save the songs Apple returns for this account
+    useEffect(() => {
+        setSavedSongsAccount(accountId ?? null);
+    }, [accountId]);
+
     useEffect(() => {
         if (!accountId) return;
         let live = true;
         void (async () => {
-            const [syncedAt, failedAt] = await Promise.all([
+            const [syncedAt, failedAt, copyAt] = await Promise.all([
                 loadLastSyncedAt(accountId),
                 loadLastFailedSyncAt(accountId),
+                loadLibraryCopyAt(accountId),
             ]);
-            if (live) setStamps({ accountId, syncedAt, failedAt });
+            if (live) setStamps({ accountId, syncedAt, failedAt, copyAt });
         })();
         return () => {
             live = false;
@@ -202,6 +216,9 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
                 // the store is bound to the account this run is for
                 const store = createInitializedSongsStore(db, accountId);
                 const result = await syncLibrary({
+                    // the walk also saves each song on the device, which is
+                    // what screens read the library from
+                    libraryCopy: createLibraryCopyStore(db, accountId),
                     // a background walk sits out a rate limit pause and
                     // carries on, rather than failing and walking again later
                     getLibrarySongs: (options) =>
@@ -218,6 +235,9 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
                     isCancelled: () => run.cancelled,
                 });
                 if (run.cancelled) return;
+
+                // even a partial walk saved what it read
+                void refreshSavedLibrary(accountId);
 
                 // what a query matches follows the library, and so does In My
                 // Library, so anything open is stale. once per run, not once
@@ -239,10 +259,20 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
                 const finishedAt = Date.now();
                 setStamps((current) =>
                     current && current.accountId === accountId
-                        ? { ...current, syncedAt: finishedAt }
-                        : { accountId, syncedAt: finishedAt, failedAt: null },
+                        ? {
+                              ...current,
+                              syncedAt: finishedAt,
+                              copyAt: finishedAt,
+                          }
+                        : {
+                              accountId,
+                              syncedAt: finishedAt,
+                              failedAt: null,
+                              copyAt: finishedAt,
+                          },
                 );
                 void saveLastSyncedAt(accountId, finishedAt);
+                void saveLibraryCopyAt(accountId, finishedAt);
                 endTask();
             } catch (runError) {
                 logHandledError(`${LOG_TAG} the run failed`, runError);
@@ -282,7 +312,9 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         autoDecidedFor.current = owner;
         const run = shouldAutoSync({
             now: Date.now(),
-            lastSyncedAt,
+            // the copy's stamp rather than the sync's: a device that synced
+            // before the library was saved on it syncs once more to save it
+            lastSyncedAt: libraryCopyAt,
             lastFailedAt,
             freshSignIn: sessionOrigin === "signed-in",
         });
@@ -299,7 +331,7 @@ export function SongInitProvider({ children }: { children: ReactNode }) {
         canSync,
         stampsLoaded,
         owner,
-        lastSyncedAt,
+        libraryCopyAt,
         lastFailedAt,
         sessionOrigin,
     ]);

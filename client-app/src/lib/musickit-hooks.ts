@@ -21,9 +21,10 @@ import {
     useRef,
     useState,
 } from "react";
-import useSWR, { unstable_serialize, useSWRConfig } from "swr";
+import useSWR, { mutate, unstable_serialize, useSWRConfig } from "swr";
 import useSWRImmutable from "swr/immutable";
 import useSWRInfinite from "swr/infinite";
+import { useAccount } from "./account";
 import { useAppleMusic } from "./apple-music-auth";
 import { isAppleMusicRateLimitError } from "./app-error";
 import {
@@ -39,7 +40,12 @@ import {
     trackIdentityKeys,
     uniqueBy,
 } from "./paged-tracks";
+import {
+    loadSavedLibrary,
+    lookedUpSongsForAccount,
+} from "./initialized-songs-db";
 import { logHandledError } from "./log";
+import { readThroughSaved } from "./saved-songs";
 import { resolveMusicTopic } from "./spotlight-data";
 
 const MUSIC_LIST_PAGE_SIZE = 25;
@@ -265,7 +271,32 @@ async function readSongInfo(
 ): Promise<MusicItem[]> {
     const readable = readableIds(isConnected, ids);
     if (readable.length === 0) return [];
-    return read(() => MusicKit.getSongInfo([...readable]));
+    return readSongsById(readable);
+}
+
+/**
+ * `MusicKit.getSongInfo`, answered from the songs saved on the device where it
+ * can be (`saved-songs.ts`), with what Apple returns saved for next time. Asks
+ * Apple for everything when no account is signed in.
+ */
+async function readSongsById(ids: readonly string[]): Promise<MusicItem[]> {
+    const fetch = (missing: readonly string[]) =>
+        read(() => MusicKit.getSongInfo([...missing]));
+    let store: Awaited<ReturnType<typeof lookedUpSongsForAccount>> = null;
+    try {
+        store = await lookedUpSongsForAccount();
+    } catch (error) {
+        logHandledError("Could not open the saved songs", error);
+    }
+    if (!store) return fetch(ids);
+    const saved = store;
+    return readThroughSaved(ids, {
+        load: (wanted) => saved.load(wanted, Date.now()),
+        fetch,
+        save: (songs) => saved.save(songs, Date.now()),
+        onStoreError: (error) =>
+            logHandledError("Could not read or write saved songs", error),
+    });
 }
 
 /** Marks a `useSongInfoChunks` reader's own first page. */
@@ -653,19 +684,28 @@ export async function readAllCollectionSongs(
     return appendWithoutDuplicates(pages);
 }
 
-/** Returns every song in the current Apple Music library as one cached read. */
+/** First element of the `useAllTracksFromLibrary` key. */
+const SAVED_LIBRARY_KEY = "savedLibrarySongs";
+
+/**
+ * Every song in the Apple Music library as one cached read, from the copy the
+ * library sync saves on the device (`initialized-songs-db.ts`), not from Apple
+ * Music. Reading it costs no Apple requests. It is as fresh as the last sync,
+ * and empty until a sync has saved one; a song it does not hold falls back to
+ * a lookup by id wherever it is read.
+ */
 export function useAllTracksFromLibrary(enabled = true) {
     const { isConnected, isInitializing, sessionRevision } = useAppleMusic();
+    const { account } = useAccount();
+    const accountId = account?.id;
     const x = useSWR(
-        enabled && isConnected
-            ? (["MusicKit.getAllLibrarySongs", sessionRevision] as const)
+        enabled && isConnected && accountId
+            ? ([SAVED_LIBRARY_KEY, accountId, sessionRevision] as const)
             : null,
-        () => readAllLibrarySongs(),
+        ([, userId]) => loadSavedLibrary(userId),
         {
-            // the whole library is one page per hundred songs, plus a request
-            // each to fill them in. SWR's default refetches it whenever a new
-            // reader mounts, which kept a library download running behind
-            // every page. a new Apple Music session still refetches it
+            // a sync refreshes it in place (`refreshSavedLibrary`). until then
+            // a new reader takes what is cached rather than reading it again
             revalidateIfStale: false,
             revalidateOnFocus: false,
             revalidateOnReconnect: false,
@@ -681,6 +721,21 @@ export function useAllTracksFromLibrary(enabled = true) {
         allLibraryTracksErr: x.error,
         isLibraryConnected: isConnected,
     };
+}
+
+/**
+ * Reloads the saved library into every cached `useAllTracksFromLibrary` read
+ * for `accountId`, mounted or not. The library sync calls it after it saves.
+ */
+export async function refreshSavedLibrary(accountId: string) {
+    await mutate(
+        (key) =>
+            Array.isArray(key) &&
+            key[0] === SAVED_LIBRARY_KEY &&
+            key[1] === accountId,
+        () => loadSavedLibrary(accountId),
+        { revalidate: false },
+    );
 }
 
 /**
@@ -1814,7 +1869,7 @@ export function useMusicTopic(id?: string, enabled = true) {
         ([, , topicId]) =>
             resolveMusicTopic(
                 topicId,
-                (ids) => read(() => MusicKit.getSongInfo(ids)),
+                (ids) => readSongsById(ids),
                 (artistId) => read(() => MusicKit.getArtist(artistId)),
             ),
         {
