@@ -1,0 +1,18 @@
+{
+  "source_commit": "6916dec42a801a08c6fc202016dc9f6ae3c42ff2",
+  "tag": "git-6916dec42a80-20261129210625",
+  "image": "175220118767.dkr.ecr.us-west-1.amazonaws.com/cadenza-backend@sha256:7f98685fac34e5fa114afe70a6a208517a23c0aab0f212356f160a7602c22de9",
+  "release_env_sha256": "3d16e9fd9691e03c48eb8c889ccad240b47a56e9de5c109032772ec3fa1e51d0",
+  "launch_template": {
+    "LaunchTemplateId": "lt-0369d766012c4ef99",
+    "LaunchTemplateName": "cadenza-demo-single",
+    "Version": "19"
+  },
+  "model_revision": "57c266a740f537b4dc058e1b0cda161fd15afa75",
+  "platform": "linux/arm64",
+  "viewer_http_status": 200,
+  "base_ami": "ami-02a8f93f158469812",
+  "bootstrap_mode": "cold",
+  "monitoring_verified": true,
+  "verified_at_utc": "2026-11-29T21:11:11.952508+00:00"
+}
