@@ -48,7 +48,7 @@ export default function QueryResultsScreen() {
         query?: string;
         /** "1" when the builder had Include suggested tags on. */
         suggested?: string;
-        /** "1" when Show songs only in library or tagged was on. */
+        /** "1" when Show your songs only was on. */
         library?: string;
         relevantTags?: string;
         /** The query as one readable line, or a saved query's name. */

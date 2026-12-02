@@ -97,7 +97,7 @@ export function useOpenSavedQueryInBuilder(saved: SavedQuery | null) {
         if (settings.libraryOrTagged !== saved.library_or_tagged) {
             setQuerySetting("libraryOrTagged", saved.library_or_tagged);
             changed.push(
-                `${saved.library_or_tagged ? "turned on" : "turned off"} Show songs only in library or tagged`,
+                `${saved.library_or_tagged ? "turned on" : "turned off"} Show your songs only`,
             );
         }
         const present = getWorkspaceHistory(accountId).present;

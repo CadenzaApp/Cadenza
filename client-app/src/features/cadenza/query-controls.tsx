@@ -18,9 +18,9 @@ const SETTING_ROWS: {
 }[] = [
     {
         key: "libraryOrTagged",
-        label: "Show songs only in library or tagged",
-        help: "Match only songs in your Apple Music library or songs you have tagged. When this is off, queries also find songs Cadenza knows from elsewhere.",
-        accessibilityLabel: "Show songs only in library or tagged",
+        label: "Show your songs only",
+        help: "Your songs are the ones in your Apple Music library plus any song you have tagged, even if it is not in your library. Turn this on to match only those. When it is off, queries can find any song at all.",
+        accessibilityLabel: "Show your songs only",
     },
     {
         key: "showVennDiagrams",
