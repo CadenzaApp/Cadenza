@@ -1,5 +1,6 @@
 import { useCallback, type SetStateAction } from "react";
 import { useAccount } from "@/lib/account";
+import type { Tag } from "@/lib/types";
 import type { AdvancedGroupNode } from "../advanced-query-builder/types";
 import { withOuterConnector } from "../query-builder/QueryConversion";
 import type { QueryCondition } from "../query-builder/types";
@@ -85,6 +86,25 @@ export function useQueryWorkspace() {
         [edit],
     );
 
+    /**
+     * An Advanced edit that puts a suggested tag in the tree, as one undo
+     * step. The tag joins the drafts' suggested tags, so the builder can draw
+     * it and Include suggested tags stays on while it is used.
+     */
+    const setAdvancedRootWithSuggestedTag = useCallback(
+        (update: (root: AdvancedGroupNode) => AdvancedGroupNode, tag: Tag) =>
+            edit((current) => ({
+                ...current,
+                advancedRoot: update(current.advancedRoot),
+                suggestedTags: current.suggestedTags.some(
+                    (held) => held.id === tag.id,
+                )
+                    ? current.suggestedTags
+                    : [...current.suggestedTags, tag],
+            })),
+        [edit],
+    );
+
     return {
         history,
         dispatch,
@@ -93,5 +113,6 @@ export function useQueryWorkspace() {
         navigate,
         setConditions,
         setAdvancedRoot,
+        setAdvancedRootWithSuggestedTag,
     };
 }

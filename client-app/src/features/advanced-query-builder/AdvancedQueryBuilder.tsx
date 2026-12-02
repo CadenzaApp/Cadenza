@@ -29,13 +29,23 @@ import { AdvancedGroupNode } from "./types";
 type Props = {
     resultsAction?: ReactNode;
     historyAction?: ReactNode;
+    /** The user's own tags. */
     tags: Tag[];
     /** My Plays and the rest, offered after the user's own tags. */
     activityTags: Tag[];
+    /** Include suggested tags is on, so the field picker offers them. */
+    includeSuggested: boolean;
+    /** The suggested tags the drafts already use. */
+    suggestedTags: Tag[];
     root: AdvancedGroupNode;
     setRoot: (
         update: (root: AdvancedGroupNode) => AdvancedGroupNode,
         coalesceKey?: string,
+    ) => void;
+    /** `setRoot` for an edit that puts `tag`, a suggested tag, in the tree. */
+    setRootWithSuggestedTag: (
+        update: (root: AdvancedGroupNode) => AdvancedGroupNode,
+        tag: Tag,
     ) => void;
     /** Shown beneath the editor when the current tree cannot be compiled. */
     message?: string | null;
@@ -50,8 +60,11 @@ export function AdvancedQueryBuilder({
     historyAction,
     tags,
     activityTags,
+    includeSuggested,
+    suggestedTags,
     root,
     setRoot,
+    setRootWithSuggestedTag,
     message,
 }: Props) {
     // the native tab bar floats over this screen, so the floating actions
@@ -69,14 +82,21 @@ export function AdvancedQueryBuilder({
     const scrollBottom =
         64 + (bottomControlRowVisible ? PLAYER_CONTROL_SIZE + OVERLAY_GAP : 0);
     const builderTags = useMemo<BuilderTags>(() => {
-        const every = [...tags, ...activityTags];
+        const ownIds = new Set([...tags, ...activityTags].map((tag) => tag.id));
+        const suggested = includeSuggested
+            ? suggestedTags.filter((tag) => !ownIds.has(tag.id))
+            : [];
+        const every = [...tags, ...activityTags, ...suggested];
         return {
             list: tags,
             activity: activityTags,
+            includeSuggested,
+            suggested,
+            suggestedIds: new Set(suggested.map((tag) => tag.id)),
             byId: new Map(every.map((tag) => [tag.id, tag])),
             types: new Map(every.map((tag) => [tag.id, tag.type])),
         };
-    }, [tags, activityTags]);
+    }, [tags, activityTags, includeSuggested, suggestedTags]);
 
     const actions = useMemo<BuilderActions>(
         () => ({
@@ -93,6 +113,17 @@ export function AdvancedQueryBuilder({
                         withField(f, field, builderTags.types),
                     ),
                 ),
+            pickSuggestedTag: (filterId, tag) => {
+                // the tag is not in `types` until the edit lands
+                const types = new Map(builderTags.types).set(tag.id, tag.type);
+                setRootWithSuggestedTag(
+                    (r) =>
+                        updateFilter(r, filterId, (f) =>
+                            withField(f, { kind: "tag", tagId: tag.id }, types),
+                        ),
+                    tag,
+                );
+            },
             setFilterOp: (filterId, op) =>
                 setRoot((r) =>
                     updateFilter(r, filterId, (f) =>
@@ -105,7 +136,7 @@ export function AdvancedQueryBuilder({
                     `value:${filterId}`,
                 ),
         }),
-        [setRoot, builderTags],
+        [setRoot, setRootWithSuggestedTag, builderTags],
     );
 
     return (
