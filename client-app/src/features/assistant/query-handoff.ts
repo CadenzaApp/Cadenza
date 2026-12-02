@@ -6,7 +6,7 @@
  * applies it.
  */
 
-import { queryTagIds, type QueryJSON } from "../../lib/query-json.ts";
+import type { QueryJSON } from "../../lib/query-json.ts";
 import type {
     ArrangeField,
     ArrangeFieldJSON,
@@ -15,10 +15,7 @@ import type {
 } from "../../lib/song-arrangement.ts";
 import type { Tag } from "../../lib/types.ts";
 import type { QueryWorkspace } from "../cadenza/query-workspace.ts";
-import {
-    queryToAdvanced,
-    queryToSimple,
-} from "../query-builder/QueryImport.ts";
+import { prepareQueryLoad } from "../cadenza/query-load.ts";
 import type { AssistantCardQuery } from "./types.ts";
 
 /** The tags a handed over query can name. */
@@ -36,16 +33,6 @@ export type QueryHandoff = {
     /** How the results open. */
     arrangement: SongArrangement;
 };
-
-function isQueryJSON(value: unknown): value is QueryJSON {
-    return (
-        typeof value === "object" &&
-        value !== null &&
-        "where" in value &&
-        typeof (value as { where: unknown }).where === "object" &&
-        (value as { where: unknown }).where !== null
-    );
-}
 
 /** A sort or group as the backend took it, as the list picker holds it. */
 function arrangeChoice(
@@ -84,13 +71,8 @@ export function prepareHandoff(
     card: AssistantCardQuery,
     tags: HandoffTags,
 ): QueryHandoff | null {
-    if (!isQueryJSON(card.query)) return null;
-    const query = card.query;
-    const visible = new Map(
-        [...tags.own, ...tags.activity].map((tag) => [tag.id, tag]),
-    );
-    if (queryTagIds(query).some((id) => !visible.has(id))) return null;
-
+    const loaded = prepareQueryLoad(card.query, card.builder, tags);
+    if (!loaded) return null;
     const arrangement: SongArrangement = {
         sort: arrangeChoice(card.sort, tags),
         group: arrangeChoice(card.group, tags),
@@ -99,34 +81,5 @@ export function prepareHandoff(
                 ? card.limit
                 : null,
     };
-    const conditions =
-        card.builder === "simple"
-            ? queryToSimple(query, { tags: visible })
-            : null;
-    if (conditions) {
-        const connector = conditions[0]?.rememberedNextConnector ?? "and";
-        return {
-            query,
-            mode: "simple",
-            load: (current) => ({
-                ...current,
-                mode: "simple",
-                conditions,
-                connector,
-            }),
-            arrangement,
-        };
-    }
-    const advancedRoot = queryToAdvanced(query);
-    return {
-        query,
-        mode: "advanced",
-        load: (current) => ({
-            ...current,
-            mode: "advanced",
-            advancedInitialized: true,
-            advancedRoot,
-        }),
-        arrangement,
-    };
+    return { ...loaded, arrangement };
 }

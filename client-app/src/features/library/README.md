@@ -85,7 +85,8 @@ and playlist pagination; the top rail stays visible above the fixed selector.
 
 Queries come from `GET /saved-queries`, saved from the "..." menu on a results screen. A saved query
 holds the songs it matched when saved, not a live result. Rerun query in the same menu replaces
-them. With Update saved queries on (Account, Listening), tagging a song adds it to any saved query
+them, and Open in query builder loads the query into the Cadenza tab's builder to make a new one
+from it (see [../cadenza/README.md](../cadenza/README.md)). With Update saved queries on (Account, Listening), tagging a song adds it to any saved query
 it now matches. Play and Shuffle on the list queue the stored songs.
 
 Album and playlist details render through the shared `TrackCollectionView`. The route supplies

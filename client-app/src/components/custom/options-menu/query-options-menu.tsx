@@ -25,13 +25,16 @@ type QueryOptionsMenuProps = {
     onSave: () => void;
     /** Only offered once the query is saved. */
     onRerun: () => void;
+    /** Loads the query into the query builder. Only offered once saved. */
+    onOpenInBuilder?: () => void;
     onClose: () => void;
 };
 
 /**
  * The query "..." menu: favorite, and once saved Share on profile, on their
  * own row, like the album and playlist menus, then Play next and Add to queue
- * against the results, then Save query or, once saved, Rerun query.
+ * against the results, then Save query or, once saved, Rerun query and Open
+ * in query builder.
  */
 export function QueryOptionsMenu({
     saved,
@@ -44,6 +47,7 @@ export function QueryOptionsMenu({
     onToggleShared,
     onSave,
     onRerun,
+    onOpenInBuilder,
     onClose,
 }: QueryOptionsMenuProps) {
     const { addToQueue, playNext } = usePlaybackCommands();
@@ -54,6 +58,24 @@ export function QueryOptionsMenu({
         icon: favorite ? "star" : "star-outline",
         onPress: onToggleFavorite,
     };
+    const savedActions: MusicListAction<null>[] = [
+        {
+            id: "rerun",
+            label: "Rerun query",
+            icon: "refresh-outline",
+            onPress: onRerun,
+        },
+        ...(onOpenInBuilder
+            ? [
+                  {
+                      id: "open-in-builder",
+                      label: "Open in query builder",
+                      icon: "create-outline" as const,
+                      onPress: onOpenInBuilder,
+                  },
+              ]
+            : []),
+    ];
     const actions: MusicListAction<null>[] = [
         {
             id: "play-next",
@@ -67,19 +89,16 @@ export function QueryOptionsMenu({
             icon: "list-outline",
             onPress: async () => addToQueue(await resolveTracks()),
         },
-        saved
-            ? {
-                  id: "rerun",
-                  label: "Rerun query",
-                  icon: "refresh-outline",
-                  onPress: onRerun,
-              }
-            : {
-                  id: "save",
-                  label: "Save query",
-                  icon: "add-circle-outline",
-                  onPress: onSave,
-              },
+        ...(saved
+            ? savedActions
+            : [
+                  {
+                      id: "save",
+                      label: "Save query",
+                      icon: "add-circle-outline" as const,
+                      onPress: onSave,
+                  },
+              ]),
     ];
 
     return (

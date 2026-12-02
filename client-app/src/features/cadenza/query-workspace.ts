@@ -115,7 +115,7 @@ function mergeTags(current: readonly Tag[], restored: readonly Tag[]): Tag[] {
 }
 
 /** Either draft holds a suggested tag, so suggested tags must stay included. */
-function needsSuggestions(workspace: QueryWorkspace): boolean {
+export function needsSuggestions(workspace: QueryWorkspace): boolean {
     return (
         hasSuggestedTag(workspace.conditions) ||
         advancedUsesTags(
