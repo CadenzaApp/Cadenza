@@ -1,5 +1,11 @@
 import { useNavigation, useRouter, type Href } from "expo-router";
-import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import {
+    useCallback,
+    useLayoutEffect,
+    useMemo,
+    useState,
+    type ReactNode,
+} from "react";
 import { View } from "react-native";
 
 import { NewPlaylistPopup } from "@/components/custom/new-playlist-popup";
@@ -74,22 +80,7 @@ export function SharedPlaylistsList({ header }: { header?: ReactNode }) {
             : all;
     }, [search.term, sharedPlaylists]);
 
-    // one lookup for every cover, not one per row
-    const coverIds = useMemo(
-        () =>
-            (sharedPlaylists ?? NO_PLAYLISTS).flatMap((p) => p.cover_song_ids),
-        [sharedPlaylists],
-    );
-    const { songInfo } = useSongInfo(coverIds);
-    const artworkById = useMemo(() => {
-        const map = new Map<string, string>();
-        for (const song of songInfo) {
-            if (!isUsableArtworkUrl(song.artworkUrl)) continue;
-            map.set(song.id, song.artworkUrl!);
-            if (song.catalogId) map.set(song.catalogId, song.artworkUrl!);
-        }
-        return map;
-    }, [songInfo]);
+    const artworkFor = useSharedPlaylistArtwork(sharedPlaylists);
 
     const playAll = usePlayLists({
         items: shown,
@@ -103,11 +94,9 @@ export function SharedPlaylistsList({ header }: { header?: ReactNode }) {
                 items={shown}
                 keyOf={(playlist) => String(playlist.playlist_id)}
                 renderItem={(playlist) => (
-                    <PlaylistRow
+                    <SharedPlaylistRow
                         playlist={playlist}
-                        artworkUrls={playlist.cover_song_ids.flatMap(
-                            (id) => artworkById.get(id) ?? [],
-                        )}
+                        artworkUrls={artworkFor(playlist)}
                         onPress={() =>
                             openScreen(
                                 `/shared-playlist/${playlist.playlist_id}` as Href,
@@ -149,7 +138,37 @@ export function SharedPlaylistsList({ header }: { header?: ReactNode }) {
     );
 }
 
-function PlaylistRow({
+/**
+ * The covers of each shared playlist in `playlists`, read in one lookup for
+ * every cover rather than one per row. Returns a function from a playlist to
+ * its cover urls, empty until the lookup lands.
+ */
+export function useSharedPlaylistArtwork(
+    playlists: readonly SharedPlaylistSummary[] | undefined,
+) {
+    const coverIds = useMemo(
+        () => (playlists ?? NO_PLAYLISTS).flatMap((p) => p.cover_song_ids),
+        [playlists],
+    );
+    const { songInfo } = useSongInfo(coverIds);
+    const artworkById = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const song of songInfo) {
+            if (!isUsableArtworkUrl(song.artworkUrl)) continue;
+            map.set(song.id, song.artworkUrl!);
+            if (song.catalogId) map.set(song.catalogId, song.artworkUrl!);
+        }
+        return map;
+    }, [songInfo]);
+    return useCallback(
+        (playlist: SharedPlaylistSummary) =>
+            playlist.cover_song_ids.flatMap((id) => artworkById.get(id) ?? []),
+        [artworkById],
+    );
+}
+
+/** One shared playlist: cover, then songs, your role, and members. */
+export function SharedPlaylistRow({
     playlist,
     artworkUrls,
     onPress,

@@ -120,7 +120,11 @@ export function CollectionList({
     );
 }
 
-function CollectionListItem({
+/**
+ * One album or playlist row: cover, title, curator or kind, and a chevron.
+ * Exported for shelves that show a few rows outside a `CollectionList`.
+ */
+export function CollectionListItem({
     collection,
     onSelect,
 }: {

@@ -2,31 +2,54 @@
 
 The Search tab. Two states, the way Apple Music's is: a browse page, and a focused search
 screen you get by tapping the field. Apple's browse page is editorial categories, which we have
-no catalog for, so ours is the user's own tags.
+no catalog for, so ours is the user's own things: tags, saved queries, and playlists.
 
 ## Files
 
-| file                                    | role                                                                                                                                                                                                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search-scope.tsx`                      | `SearchScopeToggle` and the `SearchScope` type. Apple Music vs Library.                                                                                                                                                                                 |
-| `search-landing.tsx`                    | `SearchLanding`, the unfocused body. Tag shelf.                                                                                                                                                                                                         |
-| `search-recents.tsx`                    | `SearchRecents`, the focused body before a search runs.                                                                                                                                                                                                 |
-| `search-artists.tsx`                    | `SearchArtists`, the Artists section above the results.                                                                                                                                                                                                 |
-| `recent-searches.ts`                    | `useRecentSearches`, the recents list over `AsyncStorage`. No UI.                                                                                                                                                                                       |
-| `recent-searches-section.tsx`           | `RecentSearchesSection`, the recents rows plus the Clear control.                                                                                                                                                                                       |
-| `../../components/custom/tag-shelf.tsx` | `TagShelf`, the user's tags as a two-up grid of colored tiles. Each is a gradient of the tag's color with up to three of its album covers fanned in the corner (`cover_urls` from `GET /tags`, no Apple requests), or its type's icon when it has none. |
+| file                                    | role                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `search-scope.tsx`                      | `SearchScopeToggle` and the `SearchScope` type. Apple Music vs Library.                                                                                                                                                                                                                                                                          |
+| `search-landing.tsx`                    | `SearchLanding`, the unfocused body. The three shelves, and where their headings go.                                                                                                                                                                                                                                                             |
+| `search-shelves.tsx`                    | `TagsShelf`, `QueriesShelf`, `PlaylistsShelf`. Each is a tappable heading with a chevron over a `PagedCarousel`.                                                                                                                                                                                                                                 |
+| `search-recents.tsx`                    | `SearchRecents`, the focused body before a search runs.                                                                                                                                                                                                                                                                                          |
+| `search-artists.tsx`                    | `SearchArtists`, the Artists section above the results.                                                                                                                                                                                                                                                                                          |
+| `recent-searches.ts`                    | `useRecentSearches`, the recents list over `AsyncStorage`. No UI.                                                                                                                                                                                                                                                                                |
+| `recent-searches-section.tsx`           | `RecentSearchesSection`, the recents rows plus the Clear control.                                                                                                                                                                                                                                                                                |
+| `../../components/custom/tag-shelf.tsx` | `TagShelf`, the user's tags as a two-up grid of colored tiles; `useSortedUserTags` and `useTagTiles` give the same order and tiles to the Search shelf. Each is a gradient of the tag's color with up to three of its album covers fanned in the corner (`cover_urls` from `GET /tags`, no Apple requests), or its type's icon when it has none. |
 
 ## How it works
 
 `src/app/(tabs)/(search)/search/index.tsx` owns the state: the term, the scope, and one `focused` boolean.
 
 ```
-unfocused   top rail, an inert field, SearchLanding (tag tiles -> /tag/:tagId)
+unfocused   top rail, an inert field, SearchLanding (Tags, Queries, Playlists shelves)
   tap the field
 focused     rail hidden, field + close button, scope toggle, SearchRecents
   submit
 focused     same top, MusicList of results for the active scope
 ```
+
+### The shelves
+
+Top to bottom: Your Tags, Your Queries, Your Playlists. Each heading is a button with a chevron
+that pushes `/search/library/:kind` (`tag`, `query`, `playlist`), the Library category screen on
+the Search stack, so back returns to the shelves.
+
+- Tags: six tiles a page, three rows of two, in the Tags page's order (most songs first). Holding a
+  tile edits the tag there too.
+- Queries: three rows a page, every saved query (shared on the profile or not), on
+  `SavedQueryRow`, the Queries page's row, trash button and delete dialog included.
+- Playlists: three rows a page. Shared playlists first on `SharedPlaylistRow`, then the Apple
+  Music library's first page on `CollectionListItem`, the rows the Playlists page uses. Shared
+  go first because the library's would otherwise fill every page. Without library access only
+  shared ones show.
+
+Each shelf turns through at most 6 pages; the heading opens the rest. `PagedCarousel` turns a
+page every 6 seconds, and the Queries and Playlists shelves wait 2 and 4 seconds longer for
+their first turn so the three never move together. It stops while the screen is not focused,
+while a finger is on it, while a tag editor or delete dialog is open over it, and whenever Reduce
+Motion or a screen reader is on. A swipe or a tap on a page dot starts the wait over. A shelf with
+nothing in it says how to fill it rather than disappearing.
 
 Focused hides its nested stack header with `navigation.setOptions({ headerShown: false })`,
 suppresses the native tab bar and compact player with `useSuppressBottomBars`, and pays the top
@@ -72,8 +95,12 @@ then lie about ids we try to play, so tapping one fetches the real track with
 
 - `@/lib/musickit-hooks::useCatalogSongSearch` and `::useLibrarySongSearch`, plus
   `@/lib/playback::usePlaybackCommands`, all from the screen.
-- `@/lib/routes/tags::useUserTags` from `../../components/custom/tag-shelf.tsx` and `search-landing.tsx`. Same SWR key,
-  so it is one request.
+- `@/lib/routes/tags::useUserTags` through `../../components/custom/tag-shelf.tsx`. Same SWR key as
+  Library > Tags, so it is one request.
+- `@/lib/routes/saved-queries::useSavedQueries`, `@/lib/routes/shared-playlists::useSharedPlaylists`,
+  and `@/lib/musickit-hooks::useUserPlaylists` for the other two shelves, the same keys as the
+  Library pages, so opening a heading reads nothing again.
+- `@/features/library/saved-queries-view` and `@/features/shared-playlists` for the rows.
 - `@/components/ui/glass-surface` and `@/components/ui/glass-icon-button` for the field, the
   scope toggle, and the close button.
 - `@/components/custom/tag-pill::readableTextColor`, to pick black or white on a tag color.
