@@ -105,6 +105,12 @@ HTTP runtime histograms measure the WebSocket handshake, not message delivery la
 
 ## Request traces and category trends
 
+Waterfall bars and category charts use the same five colors. The release build
+patches the pinned Grafana trace renderer to color spans by `cadenza.category`.
+Spans without a recognized category use Grafana's service colors. Existing
+browser tabs may need a hard refresh after rollout. When upgrading Grafana,
+revalidate the renderer patch and its bundle path before releasing.
+
 Each feature dashboard includes a Request traces and category timing section
 scoped to its own endpoints. Overview, traffic/errors, endpoint latency, provider
 limits and realtime panels are grouped into collapsible rows where applicable.

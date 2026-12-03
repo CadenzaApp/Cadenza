@@ -19,6 +19,7 @@
 !deploy/monitoring/datasources.yml
 !deploy/monitoring/dashboards.yml
 !deploy/monitoring/verify.py
+!deploy/monitoring/color-waterfall.py
 # Defense in depth, including files underneath the source tree.
 **/.env
 **/.env.*

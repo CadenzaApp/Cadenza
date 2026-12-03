@@ -106,6 +106,7 @@ def main():
         f"Building {commit[:12]} for {ACCOUNT} / {REGION}. Deployment mode: direct container update.",
         flush=True,
     )
+    monitoring_images = json.loads((ROOT / "deploy/monitoring/images.json").read_text())
     command = [
         "docker",
         "buildx",
@@ -116,6 +117,8 @@ def main():
         "org.opencontainers.image.revision=" + commit,
         "--build-arg",
         "SOURCE_COMMIT=" + commit,
+        "--build-arg",
+        "GRAFANA_IMAGE=" + monitoring_images["grafana"]["image"],
     ]
     for name in ("UV", "RUST", "PYTHON"):
         command += [

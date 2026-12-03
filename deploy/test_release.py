@@ -21,6 +21,10 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         (root / "deploy/recovery").mkdir(parents=True)
+        (root / "deploy/monitoring").mkdir()
+        (root / "deploy/monitoring/images.json").write_text(
+            json.dumps({"grafana": {"image": "pinned-grafana"}})
+        )
         live = "BACKEND_IMAGE=live-image\nMODEL_REVISION=model\n"
         original = "BACKEND_IMAGE=old-image\nMODEL_REVISION=model\n"
         env = root / "deploy/release.env.example"

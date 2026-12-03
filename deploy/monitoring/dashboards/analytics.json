@@ -1119,7 +1119,13 @@
             "drawStyle": "line"
           }
         },
-        "overrides": []
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "apple-music"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}]},
+          {"matcher": {"id": "byName", "options": "compute"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2CC0C"}}]},
+          {"matcher": {"id": "byName", "options": "database"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
+          {"matcher": {"id": "byName", "options": "ml-service"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}]},
+          {"matcher": {"id": "byName", "options": "openai"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}]}
+        ]
       },
       "description": "Stacked category percentiles. Stack height is the sum of independently calculated category percentiles, not the overall request percentile. Categories may overlap."
     },
@@ -1157,7 +1163,13 @@
             "drawStyle": "line"
           }
         },
-        "overrides": []
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "apple-music"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}]},
+          {"matcher": {"id": "byName", "options": "compute"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2CC0C"}}]},
+          {"matcher": {"id": "byName", "options": "database"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
+          {"matcher": {"id": "byName", "options": "ml-service"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}]},
+          {"matcher": {"id": "byName", "options": "openai"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}]}
+        ]
       },
       "description": "Stacked category percentiles. Stack height is the sum of independently calculated category percentiles, not the overall request percentile. Categories may overlap."
     },
@@ -1195,7 +1207,13 @@
             "drawStyle": "line"
           }
         },
-        "overrides": []
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "apple-music"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#73BF69"}}]},
+          {"matcher": {"id": "byName", "options": "compute"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2CC0C"}}]},
+          {"matcher": {"id": "byName", "options": "database"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#5794F2"}}]},
+          {"matcher": {"id": "byName", "options": "ml-service"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF9830"}}]},
+          {"matcher": {"id": "byName", "options": "openai"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#F2495C"}}]}
+        ]
       },
       "description": "Stacked category percentiles. Stack height is the sum of independently calculated category percentiles, not the overall request percentile. Categories may overlap."
     },

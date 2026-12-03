@@ -118,6 +118,12 @@ services:
       - ./monitoring/datasources.yml:/etc/grafana/provisioning/datasources/cadenza.yml:ro
       - ./monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/cadenza.yml:ro
       - ./monitoring/dashboards:/var/lib/grafana/dashboards:ro
+      - type: bind
+        source: ./monitoring/assets/3489.a72f9f55b6d33ca64317.js
+        target: /usr/share/grafana/public/build/3489.a72f9f55b6d33ca64317.js
+        read_only: true
+        bind:
+          create_host_path: false
     tmpfs:
       - /tmp:size=32m
     logging: *logs

@@ -96,6 +96,11 @@ def walk_panels(panels):
 
 
 def load_dashboards():
+    assets = list(Path(__file__).with_name("assets").glob("*.js"))
+    assert len(assets) == 1, "Missing Grafana waterfall renderer"
+    asset = assets[0]
+    with urllib.request.urlopen(GRAFANA + "/public/build/" + asset.name, timeout=15) as response:
+        assert response.read() == asset.read_bytes(), "Grafana is serving a different waterfall renderer"
     dashboards = {}
     for path in sorted(DASHBOARDS.glob("*.json")):
         expected = json.loads(path.read_text())
