@@ -53,7 +53,11 @@ pub async fn log_request(request: Request, next: Next) -> Response {
         elapsed_ms,
         reason
     );
-    let line = line.trim_end();
+    let trace = crate::telemetry::trace_id()
+        .map(|id| format!(" trace_id={id}"))
+        .unwrap_or_default();
+    let line = format!("{}{trace}", line.trim_end());
+    let line = line.as_str();
 
     if status.is_client_error() || status.is_server_error() {
         eprintln!("{line}");

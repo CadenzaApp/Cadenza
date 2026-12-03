@@ -516,6 +516,7 @@ fn unique_song_ids(song_ids: &[String]) -> Result<Vec<String>, CadenzaError> {
 /// Cuts the rows off by `rule`, then to `limit`, then reads the groups and the songs
 /// missing metadata off what is left. A list cut to its limit is not capped: it is as long
 /// as was asked. It is only capped when the cap left fewer than `limit`.
+#[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "compute"))]
 fn finish(
     mut rows: Vec<ArrangedRow>,
     rule: CapRule,
@@ -775,6 +776,7 @@ async fn arrange_context(
     })
 }
 
+#[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "compute"))]
 fn check_size(root: &QueryNode) -> Result<(), CadenzaError> {
     fn walk(node: &QueryNode, depth: usize, count: &mut usize) -> Result<(), CadenzaError> {
         *count += 1;
@@ -906,6 +908,7 @@ enum Half {
 /// lets postgres keep only the first while it sorts, instead of sorting them all. Ranking
 /// happens in the statement rather than after it for the same reason. Sorted or grouped,
 /// the user's own half is limited the same way, since only the first songs overall count.
+#[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "compute"))]
 fn compile_query(
     query: &Query,
     tag_types: &HashMap<i64, TagType>,

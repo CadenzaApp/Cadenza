@@ -20,8 +20,9 @@ uv sync
 
 `cargo run` in `backend-api/` starts this process on `127.0.0.1:3001`. The
 model loads after spawn, so a feed or post can 502 until the port is open.
-Stopping the api drains its accepted work before killing and reaping this process. Child stdout and stderr are copied onto
-the api's output, each line prefixed with `[ml-service]`.
+Stopping the api drains its accepted work before shutting down this process.
+On Unix the worker gets up to six seconds to flush traces and exit. Child
+stdout and stderr are copied onto the api's output with the `[ml-service]` prefix.
 
 To run it by hand, for example to watch the model load without the api:
 
@@ -100,3 +101,16 @@ to 200 characters. Similarity input allows up to 1000 posts and vectors up to
 ```sh
 .venv/bin/python -m unittest discover -p 'test_*.py'
 ```
+
+## Tracing
+
+When `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, the private embedding and
+similarity endpoints export linked server, queue-wait and inference spans.
+`telemetry.py` accepts only W3C trace context; it records no request payloads or
+exception text. Executor work copies the request context and stays traced even
+if the HTTP caller disconnects. Health probes are excluded. The exporter uses a
+bounded batch queue and a three-second request timeout.
+
+The loopback `/metrics` endpoint reports waiting jobs, queue wait time, queue
+refusals, and request timeouts. Rust forwards the scrape on its private
+metrics listener. Queue depth excludes work already running.

@@ -122,7 +122,9 @@ pub async fn connect(db_url: &str, config: &PoolConfig) -> Result<DatabaseConnec
         })
         .connect_with(connect_options)
         .await?;
-    Ok(SqlxPostgresConnector::from_sqlx_postgres_pool(pool))
+    let mut db = SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
+    db.set_metric_callback(crate::telemetry::database_query);
+    Ok(db)
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use sea_orm::ConnectionTrait;
 use serde_json::Value;
 
+#[tracing::instrument(target = "cadenza_trace", name = "admin.json_query", skip_all)]
 async fn json_query(
     db: &impl ConnectionTrait,
     sql: &str,

@@ -26,6 +26,8 @@ services:
       TAG_PROVIDER_CONCURRENCY: ${TAG_PROVIDER_CONCURRENCY:-2}
       BIND_ADDR: 0.0.0.0:3000
       METRICS_BIND_ADDR: 0.0.0.0:9091
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_TRACES_SAMPLER_ARG: "1.0"
       SOCIAL_FEED_URL: http://127.0.0.1:3001
       MODEL_REVISION: ${MODEL_REVISION:?Set MODEL_REVISION}
       HF_HOME: /cache/huggingface
@@ -46,6 +48,24 @@ services:
       timeout: 10s
       retries: 3
       start_period: 180s
+    logging: *logs
+  tempo:
+    image: grafana/tempo@sha256:d7f4c72e0bad2b42b4e7263b0addaf3f5bbc105cec6b1917eba0aae3b9b70364
+    platform: linux/arm64
+    restart: unless-stopped
+    labels:
+      cadenza.monitoring-release: ${BACKEND_IMAGE:?Set BACKEND_IMAGE}
+    mem_limit: 512m
+    cpus: "0.5"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - tempo_data:/var/tempo
+      - ./monitoring/tempo.yml:/etc/tempo.yaml:ro
+    tmpfs:
+      - /tmp:size=32m
     logging: *logs
   prometheus:
     image: prom/prometheus@sha256:aafa9d694e6a883c02db516d9f6e5b84e14195f49a2a6456a4cca815edda72b9
@@ -105,3 +125,4 @@ volumes:
   model_cache:
   prometheus_data:
   grafana_data:
+  tempo_data:

@@ -681,46 +681,53 @@ impl SongMetadataService {
     /// `SongMetadataRateLimited` at once, without asking Apple.
     async fn get_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, CadenzaError> {
         if self.rate_limit.is_paused(Instant::now()) {
+            crate::metrics::global().provider_throttle("apple-music", "cooldown_skip");
             return Err(CadenzaError::SongMetadataRateLimited);
         }
 
-        let resp = self
-            .http_client
-            .get(url)
-            .header("Authorization", format!("Bearer {}", self.developer_token))
-            .send()
-            .await
-            .map_err(|err| {
-                CadenzaError::SongMetadataErr(format!("request to apple music failed: {}", err))
-            })?;
+        crate::telemetry::dependency("apple-music", "apple.catalog", async {
+            let resp = self
+                .http_client
+                .get(url)
+                .header("Authorization", format!("Bearer {}", self.developer_token))
+                .send()
+                .await
+                .map_err(|err| {
+                    CadenzaError::SongMetadataErr(format!("request to apple music failed: {}", err))
+                })?;
 
-        let status = resp.status();
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            let wait = retry_after(resp.headers());
-            if let Some(pause) = self.rate_limit.report_rate_limited(Instant::now(), wait) {
-                eprintln!(
-                    "{LOG_TAG} apple music answered 429, pausing every lookup for {}s",
-                    pause.as_secs()
-                );
+            let status = resp.status();
+            tracing::Span::current().record("http.response.status_code", status.as_u16() as u64);
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                crate::metrics::global().provider_throttle("apple-music", "upstream_429");
+                let wait = retry_after(resp.headers());
+                if let Some(pause) = self.rate_limit.report_rate_limited(Instant::now(), wait) {
+                    crate::metrics::global().provider_throttle("apple-music", "cooldown_started");
+                    eprintln!(
+                        "{LOG_TAG} apple music answered 429, pausing every lookup for {}s",
+                        pause.as_secs()
+                    );
+                }
+                return Err(CadenzaError::SongMetadataRateLimited);
             }
-            return Err(CadenzaError::SongMetadataRateLimited);
-        }
-        if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
-            return Err(CadenzaError::SongMetadataErr(format!(
-                "apple music returned {}: {}",
-                status.as_u16(),
-                body
-            )));
-        }
-        self.rate_limit.report_success(Instant::now());
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(CadenzaError::SongMetadataErr(format!(
+                    "apple music returned {}: {}",
+                    status.as_u16(),
+                    body
+                )));
+            }
+            self.rate_limit.report_success(Instant::now());
 
-        resp.json::<T>().await.map_err(|err| {
-            CadenzaError::SongMetadataErr(format!(
-                "apple music returned malformed response: {}",
-                err
-            ))
+            resp.json::<T>().await.map_err(|err| {
+                CadenzaError::SongMetadataErr(format!(
+                    "apple music returned malformed response: {}",
+                    err
+                ))
+            })
         })
+        .await
     }
 }
 

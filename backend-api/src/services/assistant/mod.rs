@@ -241,7 +241,15 @@ async fn run_confirmed_change(
             query: last_card_query,
         },
     };
-    resume.output = match runner.execute_write(&name, &arguments, card).await {
+    use tracing::Instrument;
+    let result = async {
+        let result = runner.execute_write(&name, &arguments, card).await;
+        crate::telemetry::finish(result.is_err());
+        result
+    }
+    .instrument(tracing::info_span!(target: "cadenza_trace", "assistant.tool.write"))
+    .await;
+    resume.output = match result {
         Ok((output, action)) => {
             if let Some(action) = action {
                 resume.continuation.actions.push(action);
@@ -1077,7 +1085,14 @@ pub async fn run_loop(
                         }
                     }
                 }
-                let outcome = runner.run(&call.name, &arguments).await;
+                use tracing::Instrument;
+                let outcome = async {
+                    let outcome = runner.run(&call.name, &arguments).await;
+                    crate::telemetry::finish(outcome.output.get("error").is_some());
+                    outcome
+                }
+                .instrument(tracing::info_span!(target: "cadenza_trace", "assistant.tool.read"))
+                .await;
                 let mut output = if let Some(card) = &outcome.songs {
                     with_card_note(outcome.output.clone(), card.total)
                 } else {

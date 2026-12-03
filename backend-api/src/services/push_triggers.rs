@@ -149,7 +149,7 @@ where
     F: Future<Output = Result<(), CadenzaError>> + Send + 'static,
 {
     work.spawn(async move {
-        if let Err(err) = trigger.await {
+        if let Err(err) = crate::telemetry::background("push_trigger", trigger).await {
             eprintln!("{LOG_TAG}: {label} push failed: {err}");
         }
     });

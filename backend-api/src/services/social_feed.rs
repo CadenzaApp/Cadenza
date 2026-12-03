@@ -29,6 +29,8 @@ const DEFAULT_MODEL_URL: &str = "http://localhost:3001";
 const MODEL_HOST: &str = "127.0.0.1";
 const MODEL_PORT: &str = "3001";
 const MODEL_HTTP_TIMEOUT: Duration = Duration::from_secs(60);
+#[cfg(unix)]
+const MODEL_SHUTDOWN_GRACE: Duration = Duration::from_secs(6);
 /// Last accepted like or unlike per user and post. A click older than that is ignored.
 const LIKE_MEMORY: usize = 2000;
 /// Users whose interest vector is kept in memory. The least recently read entry is dropped.
@@ -73,14 +75,30 @@ impl Drop for MlService {
 }
 
 impl MlService {
-    /// Reap the child after HTTP and tracked model requests have finished.
-    /// The caller bounds cleanup; Drop never blocks indefinitely on wait().
+    /// Give the worker time to flush telemetry and then reap it.
     pub async fn shutdown(&mut self) -> std::io::Result<()> {
-        if self.child.try_wait()?.is_none() {
-            self.child.kill()?;
-            while self.child.try_wait()?.is_none() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+        if self.child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            // SAFETY: This PID belongs to our own child and cannot be reused
+            // before the child is reaped.
+            let signalled =
+                unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM) } == 0;
+            if signalled {
+                if let Ok(result) = tokio::time::timeout(MODEL_SHUTDOWN_GRACE, self.wait()).await {
+                    return result;
+                }
             }
+        }
+        self.child.kill()?;
+        self.wait().await
+    }
+
+    async fn wait(&mut self) -> std::io::Result<()> {
+        while self.child.try_wait()?.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         Ok(())
     }
@@ -827,6 +845,11 @@ impl SocialFeedService {
         Ok(response.interest_embeddings)
     }
 
+    /// Run the ordinary Rust-to-worker path without stored or user data.
+    pub(crate) async fn verify_telemetry(&self) -> Result<(), CadenzaError> {
+        self.similarities(&[], &[]).await.map(|_| ())
+    }
+
     async fn similarities(
         &self,
         user_vector: &[f64],
@@ -854,34 +877,43 @@ impl SocialFeedService {
             .collect())
     }
 
+    #[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "ml-service", http.response.status_code = tracing::field::Empty))]
     async fn post_json<B, T>(&self, path: &str, body: &B) -> Result<T, CadenzaError>
     where
         B: Serialize,
         T: for<'de> Deserialize<'de>,
     {
-        let url = format!("{}{}", self.base_url, path);
-        let response = self
-            .http
-            .post(url)
-            .json(body)
-            .send()
-            .await
-            .map_err(|err| CadenzaError::SocialFeedErr(err.to_string()))?;
-        let status = response.status();
-        if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
-            return Err(CadenzaError::ServiceUnavailable);
+        let result = async {
+            let url = format!("{}{}", self.base_url, path);
+            let mut request = self.http.post(url).json(body);
+            if let Some(parent) = crate::telemetry::traceparent() {
+                request = request.header("traceparent", parent);
+            }
+            let response = request
+                .send()
+                .await
+                .map_err(|err| CadenzaError::SocialFeedErr(err.to_string()))?;
+            let status = response.status();
+            tracing::Span::current().record("http.response.status_code", status.as_u16() as u64);
+            if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+                return Err(CadenzaError::ServiceUnavailable);
+            }
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|err| CadenzaError::SocialFeedErr(err.to_string()))?;
+            if !status.is_success() {
+                return Err(CadenzaError::SocialFeedErr(format!(
+                    "{status}: {}",
+                    String::from_utf8_lossy(&bytes)
+                )));
+            }
+            serde_json::from_slice(&bytes)
+                .map_err(|err| CadenzaError::SocialFeedErr(err.to_string()))
         }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|err| CadenzaError::SocialFeedErr(err.to_string()))?;
-        if !status.is_success() {
-            return Err(CadenzaError::SocialFeedErr(format!(
-                "{status}: {}",
-                String::from_utf8_lossy(&bytes)
-            )));
-        }
-        serde_json::from_slice(&bytes).map_err(|err| CadenzaError::SocialFeedErr(err.to_string()))
+        .await;
+        crate::telemetry::finish(result.is_err());
+        result
     }
 }
 
@@ -1212,15 +1244,24 @@ mod lifecycle_tests {
 
     #[tokio::test]
     async fn lifecycle_child_shutdown_reaps_the_owned_process() {
-        let child = Command::new("sh")
-            .args(["-c", "exec sleep 60"])
+        let mut child = Command::new("sh")
+            .args([
+                "-c",
+                "trap 'exit 42' TERM; echo ready; while :; do sleep 0.05; done",
+            ])
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "ready");
         let mut service = MlService { child };
         tokio::time::timeout(Duration::from_secs(2), service.shutdown())
             .await
             .unwrap()
             .unwrap();
-        assert!(service.child.try_wait().unwrap().is_some());
+        assert_eq!(service.child.try_wait().unwrap().unwrap().code(), Some(42));
     }
 }

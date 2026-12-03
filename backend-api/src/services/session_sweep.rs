@@ -38,7 +38,12 @@ pub fn spawn_session_sweep(
             if work.is_stopping() {
                 break;
             }
-            match live_sessions::end_timed_out(&db).await {
+            match crate::telemetry::background(
+                "session_end_timed_out",
+                live_sessions::end_timed_out(&db),
+            )
+            .await
+            {
                 Ok(ended) => {
                     for session in ended {
                         // says why, so members are not told the host ended it
@@ -58,7 +63,12 @@ pub fn spawn_session_sweep(
                 }
                 Err(err) => eprintln!("{LOG_TAG}: pass failed: {err}"),
             }
-            match live_sessions::remove_away_members(&db).await {
+            match crate::telemetry::background(
+                "session_remove_away_members",
+                live_sessions::remove_away_members(&db),
+            )
+            .await
+            {
                 Ok(gone) => {
                     for session in gone {
                         let kind = if session.ended {

@@ -22,6 +22,12 @@ class ApiLimits(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(main.app)
 
+    def test_lifespan_shuts_down_the_trace_provider(self):
+        with patch.object(main, "trace_provider") as provider:
+            with TestClient(main.app) as client:
+                self.assertEqual(client.get("/health/ready").status_code, 200)
+            provider.shutdown.assert_called_once_with()
+
     def test_oversized_inputs_are_rejected_before_inference(self):
         for body in [{"content": "x" * 1025}, {"interests": [{"name": "x", "itype": "artist"}] * 101},
                      {"interests": [{"name": "x" * 201, "itype": "genre"}]}]:

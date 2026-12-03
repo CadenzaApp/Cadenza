@@ -6,5 +6,9 @@
   "grafana": {
     "version": "13.2.4",
     "image": "grafana/grafana@sha256:dbbc38ea21103cefb50396340cd88afec779c7e070b0a7bf5a75b4ce46651d3f"
+  },
+  "tempo": {
+    "version": "2.10.0",
+    "image": "grafana/tempo@sha256:d7f4c72e0bad2b42b4e7263b0addaf3f5bbc105cec6b1917eba0aae3b9b70364"
   }
 }

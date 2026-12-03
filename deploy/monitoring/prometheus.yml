@@ -3,6 +3,14 @@ global:
   scrape_timeout: 5s
 scrape_configs:
   - job_name: cadenza-backend
+    sample_limit: 100000
+    static_configs:
+      - targets: [backend:9091]
+  - job_name: cadenza-tempo
     sample_limit: 10000
+    static_configs:
+      - targets: [tempo:3200]
+  - job_name: cadenza-ml
+    metrics_path: /ml-metrics
     static_configs:
       - targets: [backend:9091]

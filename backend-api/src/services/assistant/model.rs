@@ -98,37 +98,44 @@ impl AssistantModel for OpenAiAssistantModel {
         });
 
         let _permit = crate::admission::provider_call()?;
-        let resp = self
-            .http_client
-            .post(OPENAI_RESPONSES_URL)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|err| {
-                CadenzaError::AssistantErr(format!("request to openai failed: {err}"))
+        crate::telemetry::dependency("openai", "openai.assistant", async {
+            let resp = self
+                .http_client
+                .post(OPENAI_RESPONSES_URL)
+                .header("Authorization", format!("Bearer {}", self.api_key))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|err| {
+                    CadenzaError::AssistantErr(format!("request to openai failed: {err}"))
+                })?;
+
+            tracing::Span::current()
+                .record("http.response.status_code", resp.status().as_u16() as u64);
+
+            // checked before the body, since a 429 has no output to parse
+            if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+                crate::metrics::global().provider_throttle("openai-assistant", "upstream_429");
+                return Err(CadenzaError::AssistantRateLimited {
+                    retry_after: rate_limit_wait(resp.headers()),
+                });
+            }
+
+            let status = resp.status();
+            let parsed: ResponsesApiResponse = resp.json().await.map_err(|err| {
+                CadenzaError::AssistantErr(format!("openai returned a malformed response: {err}"))
             })?;
-
-        // checked before the body, since a 429 has no output to parse
-        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-            return Err(CadenzaError::AssistantRateLimited {
-                retry_after: rate_limit_wait(resp.headers()),
-            });
-        }
-
-        let status = resp.status();
-        let parsed: ResponsesApiResponse = resp.json().await.map_err(|err| {
-            CadenzaError::AssistantErr(format!("openai returned a malformed response: {err}"))
-        })?;
-        if let Some(error) = parsed.error {
-            return Err(CadenzaError::AssistantErr(error.message));
-        }
-        if !status.is_success() {
-            return Err(CadenzaError::AssistantErr(format!(
-                "openai returned status {status}"
-            )));
-        }
-        Ok(parsed.into_turn())
+            if let Some(error) = parsed.error {
+                return Err(CadenzaError::AssistantErr(error.message));
+            }
+            if !status.is_success() {
+                return Err(CadenzaError::AssistantErr(format!(
+                    "openai returned status {status}"
+                )));
+            }
+            Ok(parsed.into_turn())
+        })
+        .await
     }
 }
 

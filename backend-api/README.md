@@ -63,10 +63,10 @@ exposure still requires account-isolation and Supabase permission review.
 ## Operational metrics
 
 Set `METRICS_BIND_ADDR=127.0.0.1:9091` to serve Prometheus text at `/metrics`
-on a separate listener. It is disabled when unset. Deployment Compose uses
-`0.0.0.0:9091` inside Docker without publishing that port on the host. Never
-route the metrics listener through the public ALB or CloudFront. The public
-API router does not mount `/metrics`.
+on a separate listener. It also serves the Python scrape at `/ml-metrics` and
+the release trace probe at `POST /telemetry/verify`. The listener is disabled
+when unset. Deployment binds it to `0.0.0.0:9091` inside Docker and leaves the
+port unpublished.
 
 HTTP counters and histograms use method, route template and status labels.
 Unknown paths share `unmatched`; unknown methods share `OTHER`. No IDs, IPs,
@@ -84,11 +84,41 @@ Admission metrics report refusals, provider-call attempts (including background
 work/failures), held provider permits, current provider-window usage and effective
 limits. Scrapes do not consume or extend quotas. Provider windows start on first
 use, expire after 24 hours and reset on process restart. They are not calendar-day
-or dollar-spending counters. These metrics do not yet expose Python queue depth
-or individual database/provider spans.
+or dollar-spending counters. Operational metrics also count upstream 429s,
+Apple Music cooldown activity, job outcomes, and WebSocket delivery outcomes.
+The Python scrape reports model queue depth, wait time, refusals, and timeouts.
 
 Portable scrape and dashboard configuration is in
 [../deploy/monitoring/](../deploy/monitoring/README.md).
+
+## Request tracing
+
+`telemetry.rs` exports allowlisted OpenTelemetry spans over OTLP/HTTP when
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set (include `/v1/traces`). Deployment
+uses the private Tempo listener. `OTEL_TRACES_SAMPLER_ARG` selects a trace ratio
+from 0 to 1, default 1. Category metrics always cover all requests, regardless
+of sampling or exporter availability. SDK warnings/errors have a private counter.
+Business responses and their request logs carry the same trace ID. Sampled
+requests can be opened in Grafana.
+Health probes are excluded from traces. Incoming public trace context is ignored.
+
+Categories are `compute`, `database`, `openai`, `ml-service`, and `apple-music`.
+Compute covers named query compilation/result and feed/vector stages, not all
+CPU activity. Database spans include acquisition/preparation; child round-trip
+spans exclude pool acquisition but include network, pooler and server time.
+No SQL text, bindings, credentials, bodies, prompts or vectors are exported.
+The Python child receives W3C context without baggage. Detached work has linked
+roots and does not contribute to the requesting operation's category totals.
+
+Category histograms record per-request cumulative span time and covered interval
+time, including zero for unused categories. Covered time merges overlaps within
+one category; different categories may still overlap. Do not sum category
+percentiles or present them as an additive share of HTTP duration. Each category
+keeps at most 4096 intervals per request; a truncated trace is marked, and covered
+time becomes a lower bound. HTTP timing ends at response headers. WebSocket
+delivery timing uses separate spans and counters. Export queues are bounded
+and may drop traces under overload. See the monitoring README for retention
+and drill-downs.
 
 ## How it works
 
@@ -173,6 +203,8 @@ that shape.
 | `APPLE_MUSIC_DEVELOPER_TOKEN` | yes | A signed MusicKit developer token, used by `SongMetadataService` to read the song titles default tag generation runs on, and the metadata queries filter on. Read by `SongMetadataService::new()`, which panics at startup if missing. Apple caps the token at 6 months and nothing here refreshes it. |
 | `APPLE_MUSIC_STOREFRONT` | no | Two letter storefront for catalog lookups, e.g. `gb`. Defaults to `us`. A song not released in that storefront reads as missing. |
 | `METRICS_BIND_ADDR` | no | Separate private metrics listener, e.g. `127.0.0.1:9091`. Disabled when unset. Never publish it to the internet. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | no | Private OTLP/HTTP URL ending in `/v1/traces`. Export is disabled when unset. |
+| `OTEL_TRACES_SAMPLER_ARG` | no | Rust root trace sampling ratio between 0 and 1. Defaults to 1. |
 | `BIND_ADDR` | no | Defaults to `127.0.0.1:3000`, which is loopback only. Set `0.0.0.0:3000` to accept connections from a phone or another machine on the LAN. Panics if it does not parse as `host:port`. |
 | `DB_MAX_CONNECTIONS` | no | Connections this process may open. Defaults to 5, so three backends fit in the pooler's 15. Zero and unparseable values fall back to the default. |
 | `DB_QUEUE_TIMEOUT_SECS` | no | Longest a request waits for a free connection before a 503 `DatabaseBusy`. Defaults to 10. Zero and unparseable values fall back to the default. |
@@ -227,8 +259,10 @@ recovery; no claim-ownership schema change is planned.
 SIGTERM or Ctrl-C marks the application draining and stops periodic jobs from
 starting another pass. New operations on existing connections receive 503; accepted
 HTTP requests and tracked follow-up work share a 120-second deadline. Unfinished
-work is cancelled at that deadline. Model-child reaping and database-pool closure
-have another bounded 15 seconds; Docker allows 150 seconds before SIGKILL.
+work is cancelled at that deadline. The model child gets up to six seconds to
+flush traces and exit on Unix before it is force-killed. Model shutdown and
+database-pool closure share a 15-second cleanup window. Docker allows 150 seconds
+before SIGKILL.
 Forced cancellation can leave claims for startup recovery. Run exactly one backend
 against this database; replacement must stop the old process before starting the new.
 

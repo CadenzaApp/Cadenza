@@ -1888,6 +1888,7 @@ pub async fn hot_posts(
 }
 
 /// Dedupes by `post_id`. The first copy wins.
+#[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "compute"))]
 pub fn merge_feed_candidates(
     sources: impl IntoIterator<Item = FeedCandidate>,
 ) -> Vec<FeedCandidate> {
@@ -2425,6 +2426,7 @@ pub async fn feed_history(
 /// The chance then rises by 0.15, capped at 1. `roll` returns a number in
 /// `0..1`. Nothing is appended once the ranked ids end. The returned chance
 /// is the value after the last ranked post, so the next page can start there.
+#[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "compute"))]
 pub fn mix_feed(
     ranked: &[i64],
     spotlights: &[i64],
@@ -2657,6 +2659,7 @@ pub fn score_post(likes: i64, age_days: i64, similarity: f64) -> f64 {
 
 /// Normalized weighted sum of interest vectors. `None` when there is nothing
 /// to sum or the result has length zero.
+#[tracing::instrument(target = "cadenza_trace", skip_all, fields(cadenza.category = "compute"))]
 fn combine_interest_vectors(interests: &[(Vec<f64>, f64)]) -> Option<Vec<f64>> {
     let mut total: Option<Vec<f64>> = None;
     for (embedding, score) in interests {

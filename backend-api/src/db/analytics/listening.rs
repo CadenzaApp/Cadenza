@@ -99,6 +99,7 @@ fn events(user_id: Uuid, window: TimeWindow, tag: TagMatch) -> (Scope, String) {
 
 /// One snapshot supplies both the total and filtered time, with no tag join
 /// multiplying the total. The total row exists even for an empty window.
+#[tracing::instrument(target = "cadenza_trace", name = "analytics.get_listening", skip_all)]
 pub async fn get_listening(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -157,6 +158,7 @@ pub async fn get_listening(
 
 /// Sessions are clipped to the requested window. Fetch one extra row to
 /// report continuation without a second count query.
+#[tracing::instrument(target = "cadenza_trace", name = "analytics.get_sessions", skip_all)]
 pub async fn get_sessions(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -202,6 +204,11 @@ pub async fn get_sessions(
 /// Songs within a window, optionally narrowed to one session. Tags are
 /// collected after aggregation, so neither tag count nor repeated plays
 /// multiply time.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "analytics.get_session_songs",
+    skip_all
+)]
 pub async fn get_session_songs(
     db: &impl ConnectionTrait,
     user_id: Uuid,

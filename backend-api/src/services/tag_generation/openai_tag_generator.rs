@@ -280,41 +280,48 @@ impl TagGenerator for OpenAiTagGenerator {
             crate::admission::provider_call().map_err(|_| TagGenerationError::RateLimited {
                 retry_after: Some(Duration::from_secs(60)),
             })?;
-        let resp = self
-            .http_client
-            .post(OPENAI_RESPONSES_URL)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(&get_tag_generation_req_body(
+        crate::telemetry::dependency("openai", "openai.tags", async {
+            let resp = self
+                .http_client
+                .post(OPENAI_RESPONSES_URL)
+                .header("Authorization", format!("Bearer {}", self.api_key))
+                .header("Content-Type", "application/json")
+                .json(&get_tag_generation_req_body(
+                    song_descs,
+                    requested_tag_count,
+                ))
+                .send()
+                .await
+                .map_err(|err| format!("request to openai failed: {}", err))?;
+
+            tracing::Span::current()
+                .record("http.response.status_code", resp.status().as_u16() as u64);
+
+            // checked before the body, because a 429 body has no `output` and would come
+            // back as a parse failure rather than as the rate limit it is
+            if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+                crate::metrics::global().provider_throttle("openai-tags", "upstream_429");
+                return Err(TagGenerationError::RateLimited {
+                    retry_after: rate_limit_wait(resp.headers()),
+                });
+            }
+
+            let resp_text = resp
+                .json::<OpenAiApiResponse>()
+                .await
+                .map_err(|err| format!("openai returned malformed response: {}", err))?
+                .into_text()?;
+
+            let generated_tags: OpenAiGeneratedTags =
+                serde_json::from_str(&resp_text).map_err(|e| e.to_string())?;
+
+            Ok(to_tag_specs(
+                generated_tags.tags,
                 song_descs,
                 requested_tag_count,
             ))
-            .send()
-            .await
-            .map_err(|err| format!("request to openai failed: {}", err))?;
-
-        // checked before the body, because a 429 body has no `output` and would come
-        // back as a parse failure rather than as the rate limit it is
-        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-            return Err(TagGenerationError::RateLimited {
-                retry_after: rate_limit_wait(resp.headers()),
-            });
-        }
-
-        let resp_text = resp
-            .json::<OpenAiApiResponse>()
-            .await
-            .map_err(|err| format!("openai returned malformed response: {}", err))?
-            .into_text()?;
-
-        let generated_tags: OpenAiGeneratedTags =
-            serde_json::from_str(&resp_text).map_err(|e| e.to_string())?;
-
-        Ok(to_tag_specs(
-            generated_tags.tags,
-            song_descs,
-            requested_tag_count,
-        ))
+        })
+        .await
     }
 }
 

@@ -8,6 +8,7 @@ mod operation_budget;
 mod request_log;
 mod routes;
 mod services;
+mod telemetry;
 mod test_utils;
 
 use axum::{Router, extract::FromRef, middleware};
@@ -67,8 +68,8 @@ struct AppState {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // load environment variables from .env file, needed for db connections
     dotenv().ok();
+    let telemetry = telemetry::init()?;
     admission::init();
-    let metrics_server = metrics::start().await?;
 
     // get a db connection
     let db_url = env::var("DATABASE_URL").expect("error getting DATABASE_URL env var");
@@ -91,6 +92,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let assistant_service = AssistantService::new(OpenAiAssistantModel::new());
     let mut ml_service = social_feed::spawn_ml_service();
     let social_feed_service = SocialFeedService::new();
+    let metrics_server = metrics::start(social_feed_service.clone()).await?;
 
     // a claim a stopped server never settled would hide its song from generation forever
     match db::tags::clear_in_flight_default_tag_generation(&db).await {
@@ -255,6 +257,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(server) = metrics_server {
         server.abort();
     }
+    let _ = tokio::task::spawn_blocking(move || {
+        telemetry.shutdown_with_timeout(std::time::Duration::from_secs(3))
+    })
+    .await;
     result?;
     cleanup.map_err(|_| std::io::Error::other("shutdown cleanup deadline exceeded"))??;
     println!("[shutdown] background work, model child, and database pool closed");

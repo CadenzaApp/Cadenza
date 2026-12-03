@@ -283,9 +283,11 @@ pub fn spawn_default_tag_backfill(
                 break;
             }
 
-            let pass =
-                backfill_default_tags(&db, &song_meta_service, &tag_gen_service, config.batch_size)
-                    .await;
+            let pass = crate::telemetry::background(
+                "default_tag_backfill",
+                backfill_default_tags(&db, &song_meta_service, &tag_gen_service, config.batch_size),
+            )
+            .await;
 
             match pass {
                 Ok(0) => {}

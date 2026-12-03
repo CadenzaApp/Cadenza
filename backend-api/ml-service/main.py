@@ -1,5 +1,6 @@
 import os
 import asyncio
+from contextlib import asynccontextmanager
 from model_queue import ModelBusy, ModelQueue
 
 from dotenv import load_dotenv
@@ -10,11 +11,26 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, FiniteFloat, field_validator
 from sentence_transformers import SentenceTransformer
+from telemetry import configure
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(_app):
+    try:
+        yield
+    finally:
+        if trace_provider is not None:
+            await asyncio.to_thread(trace_provider.shutdown)
+
+
+# Native framework tracing has broader attributes. Export only our allowlisted spans.
+app = FastAPI(lifespan=lifespan, telemetry={
+    "tracing": False, "metrics": False, "logs": False, "auto_configure": False,
+})
+trace_provider = configure(app)
 model = SentenceTransformer(
     "google/embeddinggemma-300m",
     revision=os.environ["MODEL_REVISION"],
@@ -91,6 +107,11 @@ def _as_floats(vector: np.ndarray) -> list[float]:
 async def ready() -> dict[str, str]:
     """Import completes only after the pinned model has loaded."""
     return {"status": "ready"}
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    return Response(model_work.prometheus_text(), media_type="text/plain; version=0.0.4")
 
 
 @app.post("/embedding")

@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libs
 WORKDIR /app/backend-api
 COPY backend-api/Cargo.toml backend-api/Cargo.lock ./
 COPY backend-api/src ./src
+ARG SOURCE_COMMIT=development
+ENV CADENZA_SOURCE_COMMIT=${SOURCE_COMMIT}
 RUN cargo build --release --locked
 
 FROM ${PYTHON_IMAGE}
@@ -18,7 +20,7 @@ WORKDIR /app/backend-api/ml-service
 COPY backend-api/ml-service/pyproject.toml backend-api/ml-service/uv.lock ./
 ENV UV_NO_CACHE=1
 RUN uv sync --locked --no-dev --no-install-project --python /usr/local/bin/python
-COPY backend-api/ml-service/main.py backend-api/ml-service/model_queue.py ./
+COPY backend-api/ml-service/main.py backend-api/ml-service/model_queue.py backend-api/ml-service/telemetry.py ./
 COPY --from=build /app/backend-api/target/release/cadenza-backend-api /usr/local/bin/cadenza-api
 COPY deploy/monitoring/ /opt/cadenza-monitoring/
 RUN mkdir -p /cache/huggingface && chown -R 10001:10001 /cache/huggingface

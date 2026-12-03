@@ -643,6 +643,14 @@ queued events. Revoked access closes the socket so the client reconnects and ref
 Touching files in this directory? Update this README in the same change.
 See [../../../AGENT_GUIDE.md](../../../AGENT_GUIDE.md).
 
+## Trace boundaries
+
+OpenAI, Apple Music, Expo push, and model spans record dependency outcomes.
+Model requests carry W3C context to Python. Assistant tools, analytics, admin,
+and live sessions have named operation spans. Detached work links to its
+request when present. Periodic jobs trace individual passes and count pass
+outcomes. WebSocket delivery is traced per event or resync frame.
+
 ## Work lifecycle
 
 The services share `lifecycle::BackgroundTasks` injected by `main.rs`. It tracks

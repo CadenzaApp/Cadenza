@@ -84,6 +84,7 @@ fn with_username() -> sea_orm::Select<messages::Entity> {
 
 /// Stores a message from `user_id`, who must be in the open session.
 /// `NotFound` when they are not, `SessionEnded` once it is over.
+#[tracing::instrument(target = "cadenza_trace", name = "live_session.send_message", skip_all)]
 pub async fn send_message(
     db: &impl Db,
     user_id: Uuid,

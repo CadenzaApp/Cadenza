@@ -32,7 +32,7 @@ its last unhealthy target while replacement is pending.
 | `releases/` | Current/recent release manifests for audit and rollback |
 | `recovery/resources.json` | Live resource IDs and replacement configuration |
 | `recovery/verification.release.json` | Latest consolidated deployment checks |
-| `monitoring/` | Private Prometheus/Grafana configuration and dashboards |
+| `monitoring/` | Private Prometheus, Grafana, and Tempo configuration and dashboards |
 
 The remaining shell scripts and `fetch-secrets.py`, `prepare-monitoring.py`,
 `check-embedding.py` and `observe-startup.py` are Linux EC2 internals, shipped by
@@ -108,8 +108,7 @@ save credits: it will be replaced. A planned shutdown requires graceful backend
 stop and ASG minimum/desired zero, with ELB health restored; resume at one.
 ALB and retained storage can still incur charges while compute is stopped.
 
-Backups and concurrent-user testing were deferred by the team. OpenTelemetry
-spans, Python queue-depth reporting, broader ownership tests and provider-key
+Backups and concurrent-user testing were deferred by the team. Python queue-depth reporting, broader ownership tests and provider-key
 scope review remain follow-ups. Existing ownership checks cover selected profile,
 tag and saved-query paths, not every endpoint. Repeat them with
 `python3 scripts/check-account-isolation.py` (Windows: `py -3` instead of `python3`).

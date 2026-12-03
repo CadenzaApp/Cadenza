@@ -775,3 +775,14 @@ The new database integration test uses transaction-local temporary tables and ro
 not modify real user data. Run it explicitly with `cargo test listening_filters_and_sessions -- --ignored`.
 
 Duration tags require `sql/duration_tags.sql` before deploying the updated API. The generated enum was regenerated with sea-orm-codegen. Values stay integer milliseconds in the existing value column; duration sorting and comparisons use numeric order.
+
+## Query traces
+
+The telemetry export layer accepts only selected SeaORM operation spans and
+ignores all third-party fields/events, including SQL and bindings. The callback
+installed by `pool::connect` adds round-trip timings after acquisition. The
+preceding `acquire_and_prepare` interval also includes preparation and transaction
+lock overhead; it is not a pure pool-queue measurement. Raw unprepared statements
+and begin/commit/rollback have operation timing only. Cancelled queries may lack
+a completed round-trip callback. Query compilation and result arrangement have
+separate compute spans. Generated entities are unchanged.

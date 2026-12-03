@@ -76,7 +76,12 @@ pub fn spawn_notification_cleanup(db: DatabaseConnection, work: crate::lifecycle
             if work.is_stopping() {
                 break;
             }
-            match delete_old_notifications(&db).await {
+            match crate::telemetry::background(
+                "notification_cleanup",
+                delete_old_notifications(&db),
+            )
+            .await
+            {
                 Ok(0) => {}
                 Ok(count) => println!("{LOG_TAG} deleted {count} notifications older than 30 days"),
                 Err(err) => eprintln!("{LOG_TAG} pass failed: {err}"),

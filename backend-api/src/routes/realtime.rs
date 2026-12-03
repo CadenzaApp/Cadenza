@@ -199,12 +199,20 @@ async fn ws_handler(
 }
 
 async fn send(socket: &mut WebSocket, message: &ServerMessage) -> bool {
-    match serde_json::to_string(message) {
-        Ok(text) => matches!(
-            tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Text(text.into()))).await,
-            Ok(Ok(()))
-        ),
-        Err(_) => true,
+    matches!(
+        send_outcome(socket, message).await,
+        "sent" | "invalid_payload"
+    )
+}
+
+async fn send_outcome(socket: &mut WebSocket, message: &ServerMessage) -> &'static str {
+    let Ok(text) = serde_json::to_string(message) else {
+        return "invalid_payload";
+    };
+    match tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Text(text.into()))).await {
+        Ok(Ok(())) => "sent",
+        Ok(Err(_)) => "send_failed",
+        Err(_) => "send_timeout",
     }
 }
 
@@ -349,14 +357,10 @@ async fn socket_loop(
                     ServerMessage::Lagged { topic } => topic,
                     _ => continue,
                 };
-                // Recheck before delivery, including events already queued at revocation.
-                let ended = matches!(&outgoing, ServerMessage::Event { event } if event.kind == EventKind::Ended);
-                let allowed = tokio::time::timeout(ACCESS_TIMEOUT, can_receive(db, user_id, topic, ended)).await;
-                if !matches!(allowed, Ok(Ok(true))) {
-                    // Reconnect and refetch rather than leave a silently stalled subscription.
-                    break;
-                }
-                if !send(socket, &outgoing).await {
+                let outcome = deliver_event(socket, db, user_id, topic, &outgoing).await;
+                crate::metrics::global().realtime_delivery(outcome);
+                if !matches!(outcome, "sent" | "invalid_payload") {
+                    // Reconnect and refetch after a stalled or revoked subscription.
                     break;
                 }
             }
@@ -369,7 +373,29 @@ async fn socket_loop(
     link
 }
 
+#[tracing::instrument(target = "cadenza_trace", name = "realtime.deliver", skip_all)]
+async fn deliver_event(
+    socket: &mut WebSocket,
+    db: &DatabaseConnection,
+    user_id: Uuid,
+    topic: &Topic,
+    message: &ServerMessage,
+) -> &'static str {
+    // Recheck access for events already queued at revocation.
+    let ended = matches!(message, ServerMessage::Event { event } if event.kind == EventKind::Ended);
+    let outcome =
+        match tokio::time::timeout(ACCESS_TIMEOUT, can_receive(db, user_id, topic, ended)).await {
+            Ok(Ok(true)) => send_outcome(socket, message).await,
+            Ok(Ok(false)) => "access_denied",
+            Ok(Err(_)) => "access_error",
+            Err(_) => "access_timeout",
+        };
+    crate::telemetry::finish(outcome != "sent");
+    outcome
+}
+
 /// Checks access and starts forwarding the topic's events into `tx`.
+#[tracing::instrument(target = "cadenza_trace", name = "realtime.subscribe", skip_all)]
 async fn subscribe(
     db: &DatabaseConnection,
     bus: &SharedEventBus,
@@ -410,9 +436,12 @@ async fn subscribe(
         loop {
             let message = match events.recv().await {
                 Ok(event) => ServerMessage::Event { event },
-                Err(RecvError::Lagged(_)) => ServerMessage::Lagged {
-                    topic: forwarded.clone(),
-                },
+                Err(RecvError::Lagged(_)) => {
+                    crate::metrics::global().realtime_delivery("lagged");
+                    ServerMessage::Lagged {
+                        topic: forwarded.clone(),
+                    }
+                }
                 Err(RecvError::Closed) => break,
             };
             if tx.send(message).await.is_err() {

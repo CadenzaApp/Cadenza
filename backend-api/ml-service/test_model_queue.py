@@ -43,6 +43,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.001)
             second = asyncio.create_task(queue.run(lambda _: 2, None))
             await asyncio.sleep(0.01)
+            self.assertIn("cadenza_ml_queue_depth 1\n", queue.prometheus_text())
             with self.assertRaises(ModelBusy):
                 await queue.run(lambda _: 3, None)
             second.cancel()
@@ -53,6 +54,10 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             finish.set()
             await first
             self.assertEqual(await queue.run(lambda _: 4, None), 4)
+            metrics = queue.prometheus_text()
+            self.assertIn("cadenza_ml_queue_depth 0\n", metrics)
+            self.assertIn("cadenza_ml_queue_refusals_total 2\n", metrics)
+            self.assertIn("cadenza_ml_queue_wait_seconds_count 3\n", metrics)
         finally:
             finish.set()
             await asyncio.gather(first, *([second] if second else []), return_exceptions=True)

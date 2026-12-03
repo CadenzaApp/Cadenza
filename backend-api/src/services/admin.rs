@@ -4,6 +4,7 @@ use chrono::{Datelike, Duration, Months, Utc};
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
 
+#[tracing::instrument(target = "cadenza_trace", name = "admin.metrics", skip_all)]
 pub async fn metrics(
     db: &DatabaseConnection,
     params: MetricsParams,

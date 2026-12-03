@@ -518,7 +518,11 @@ async fn run_pass(
         let (db, song_meta_service, config) =
             (db.clone(), song_meta_service.clone(), config.clone());
         song_meta_service.background_tasks().spawn(async move {
-            crawl_metadata(&db, &song_meta_service, &config, walk_library).await
+            crate::telemetry::background(
+                "metadata_crawl",
+                crawl_metadata(&db, &song_meta_service, &config, walk_library),
+            )
+            .await
         })
     };
 

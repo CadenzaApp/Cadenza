@@ -866,6 +866,11 @@ async fn shuffle_upcoming(
 
 /// Starts a session hosted by `host_id`, or returns the open one they already
 /// have, so a double tap does not fail. Returns its id.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "live_session.start_session",
+    skip_all
+)]
 pub async fn start_session(
     db: &impl Db,
     host_id: Uuid,
@@ -972,6 +977,7 @@ pub async fn current_session_id(db: &impl Db, user_id: Uuid) -> Result<Option<Uu
 
 /// The session as a member sees it. `SessionEnded` once it is over, with the
 /// end written if the host simply went quiet.
+#[tracing::instrument(target = "cadenza_trace", name = "live_session.get_snapshot", skip_all)]
 pub async fn get_snapshot(
     db: &impl Db,
     user_id: Uuid,
@@ -1113,6 +1119,7 @@ impl Joined {
 /// allow the caller. Then with `approve_joins` on, a first join asks the host
 /// instead (see [`answer_join_request`]); asking again while waiting changes
 /// nothing. A code joins at once. A banned member cannot rejoin either way.
+#[tracing::instrument(target = "cadenza_trace", name = "live_session.join_session", skip_all)]
 pub async fn join_session(
     db: &impl Db,
     user_id: Uuid,
@@ -1188,6 +1195,11 @@ pub struct JoinedListening {
 /// once anyone is in. Making one needs their `listen_along` audience to
 /// include the viewer, and a song playing. Joining then goes through
 /// [`join_session`], so the owner is asked first while `approve_joins` is on.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "live_session.join_listening",
+    skip_all
+)]
 pub async fn join_listening(
     db: &impl Db,
     viewer: Uuid,
@@ -1387,6 +1399,11 @@ async fn ask_to_join(
 /// Lets someone who asked in, as the default role, or turns them away. Host
 /// only. Their notification on the host's side gets the answer, and someone
 /// let in is told. 404 when they are not waiting. Returns the new version.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "live_session.answer_join_request",
+    skip_all
+)]
 pub async fn answer_join_request(
     db: &impl Db,
     host_id: Uuid,
@@ -1837,6 +1854,7 @@ pub async fn set_listen_mode(
 /// `PlayNow` needs control. A session with nothing current starts on the
 /// first song queued, at `starting_at` when given, else from the top and playing.
 /// Returns the new version.
+#[tracing::instrument(target = "cadenza_trace", name = "live_session.add_songs", skip_all)]
 pub async fn add_songs(
     db: &impl Db,
     user_id: Uuid,
@@ -2096,6 +2114,11 @@ async fn advance_to(
 /// A transport command. Controller or host. Play, pause, seek, shuffle off,
 /// and a repeat change that put no songs back move only playback, so the
 /// change carries it.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "live_session.playback_command",
+    skip_all
+)]
 pub async fn playback_command(
     db: &impl Db,
     user_id: Uuid,
@@ -2249,6 +2272,7 @@ pub async fn playback_command(
 /// `command_seq` is the last command the phone has followed. A report from
 /// before a newer one describes playback that command already replaced, so it
 /// only counts as the host being there.
+#[tracing::instrument(target = "cadenza_trace", name = "live_session.host_report", skip_all)]
 pub async fn host_report(
     db: &impl Db,
     user_id: Uuid,
@@ -2334,6 +2358,7 @@ pub async fn host_report(
 /// The host's device reached the end of `from_entry_id`. Guarded by the id,
 /// so a double report advances once. Host only. Returns the new version, or
 /// `None` when it was already past it.
+#[tracing::instrument(target = "cadenza_trace", name = "live_session.host_advance", skip_all)]
 pub async fn host_advance(
     db: &impl Db,
     user_id: Uuid,

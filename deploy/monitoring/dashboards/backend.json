@@ -7,7 +7,7 @@
     "overview"
   ],
   "schemaVersion": 39,
-  "version": 9,
+  "version": 10,
   "timezone": "browser",
   "refresh": "30s",
   "time": {
@@ -47,10 +47,54 @@
         "regex": "/route=\"([^\"]+)\"/",
         "sort": 0,
         "description": "Most-called routes first, over the selected dashboard time range. Methods are combined for this route selector."
+      },
+      {
+        "name": "measurement",
+        "label": "Time measurement",
+        "type": "custom",
+        "query": "covered,cumulative",
+        "current": {
+          "text": "covered",
+          "value": "covered"
+        }
+      },
+      {
+        "name": "category",
+        "type": "custom",
+        "query": "compute,database,openai,ml-service,apple-music",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "traceId",
+        "label": "Trace ID",
+        "type": "textbox",
+        "current": {
+          "text": "",
+          "value": ""
+        }
       }
     ]
   },
   "panels": [
+    {
+      "id": 500,
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
     {
       "id": 18,
       "type": "stat",
@@ -58,7 +102,7 @@
       "description": "Estimated completed invocations over the selected dashboard time range; includes error responses and excludes cancelled requests, health checks and /test. Prometheus extrapolates scraped counters, so small counts can be approximate.",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 1,
         "w": 4,
         "h": 4
       },
@@ -104,7 +148,7 @@
       "description": "Estimated percentile for the selected routes over the selected dashboard time range. Time until response headers. Sparse traffic yields noisy or empty estimates.",
       "gridPos": {
         "x": 4,
-        "y": 0,
+        "y": 1,
         "w": 4,
         "h": 4
       },
@@ -146,7 +190,7 @@
       "description": "Estimated percentile for the selected routes over the selected dashboard time range. Time until response headers. Sparse traffic yields noisy or empty estimates.",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 1,
         "w": 4,
         "h": 4
       },
@@ -188,7 +232,7 @@
       "description": "Estimated percentile for the selected routes over the selected dashboard time range. Time until response headers. Sparse traffic yields noisy or empty estimates.",
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 1,
         "w": 4,
         "h": 4
       },
@@ -230,7 +274,7 @@
       "description": "All active API requests across feature groups; not filtered by the route selector.",
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 1,
         "w": 4,
         "h": 4
       },
@@ -270,7 +314,7 @@
       "description": "Prometheus can scrape the metrics listener. This is not proof of model readiness; ALB checks readiness independently.",
       "gridPos": {
         "x": 20,
-        "y": 0,
+        "y": 1,
         "w": 4,
         "h": 4
       },
@@ -304,326 +348,792 @@
       }
     },
     {
-      "id": 33,
-      "title": "Response time - all selected operations",
+      "id": 501,
+      "type": "row",
+      "title": "Traffic, errors and latency",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 33,
+          "title": "Response time - all selected operations",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.5,sum by(le)(rate(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__rate_interval])))",
+              "instant": false,
+              "range": true,
+              "legendFormat": "p50"
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.95,sum by(le)(rate(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__rate_interval])))",
+              "instant": false,
+              "range": true,
+              "legendFormat": "p95"
+            },
+            {
+              "refId": "C",
+              "expr": "histogram_quantile(0.99,sum by(le)(rate(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__rate_interval])))",
+              "instant": false,
+              "range": true,
+              "legendFormat": "p99"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 6,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "id": 30,
+          "title": "Call volume over time",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by(method,route)(increase(cadenza_http_requests_total{job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__interval]))",
+              "instant": false,
+              "range": true,
+              "legendFormat": "{{method}} {{route}}",
+              "interval": "1m"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 85,
+                "lineWidth": 0,
+                "stacking": {
+                  "mode": "normal",
+                  "group": "calls"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "description": "Estimated completed calls per non-overlapping time bucket, stacked by operation. Minimum bucket: 1 minute; bucket size grows with the time range. Includes error responses. Scrape-based estimates can be fractional.",
+          "gridPos": {
+            "x": 12,
+            "y": 6,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "id": 31,
+          "title": "Failed responses and cancellations",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by(status)(increase(cadenza_http_requests_total{job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status=~\"4..|5..|cancelled\"}[$__interval]))",
+              "instant": false,
+              "range": true,
+              "legendFormat": "{{status}}",
+              "interval": "1m"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 70,
+                "stacking": {
+                  "mode": "normal",
+                  "group": "errors"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "description": "Estimated counts per bucket. 4xx includes authentication failures and rate limits; 5xx indicates server/provider failures. Missing series means no recorded observations.",
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 24,
+            "h": 7
+          }
+        },
+        {
+          "id": 32,
+          "type": "table",
+          "title": "Operations - calls and latency",
+          "description": "Busiest completed operations first. Calls and runtime percentile cover the selected dashboard range. Counts are estimates from scraped counters; includes error responses, excludes cancellations. Blank latency means insufficient observations.",
+          "gridPos": {
+            "x": 0,
+            "y": 21,
+            "w": 24,
+            "h": 10
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sort_desc(sum by(operation)(label_join(increase(cadenza_http_requests_total{job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.5,sum by(le,operation)(label_join(increase(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            },
+            {
+              "refId": "C",
+              "expr": "histogram_quantile(0.95,sum by(le,operation)(label_join(increase(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            },
+            {
+              "refId": "D",
+              "expr": "histogram_quantile(0.99,sum by(le,operation)(label_join(increase(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "min": 0,
+              "noValue": "-",
+              "custom": {
+                "minWidth": 50
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Calls"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 68
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "p50"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 82
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "p95"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 82
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "p99"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 82
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "sortBy": [
+              {
+                "displayName": "Calls",
+                "desc": true
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "operation": "Operation",
+                  "Value #A": "Calls",
+                  "Value #B": "p50",
+                  "Value #C": "p95",
+                  "Value #D": "p99"
+                },
+                "indexByName": {
+                  "operation": 0,
+                  "Value #A": 1,
+                  "Value #B": 2,
+                  "Value #C": 3,
+                  "Value #D": 4
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 502,
+      "type": "row",
+      "title": "Request traces and category timing",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "type": "text",
+      "title": "How to read these charts",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 6
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Category trends include every completed or cancelled request, independently of trace sampling. Unused categories contribute zero. Covered time unions overlapping spans WITHIN one category; categories can overlap each other. Cumulative time sums operations, including overlapping calls. Neither is an additive breakdown of request duration. Compute covers named local stages only. Database includes acquisition/preparation; expand a trace for round-trip timing. Trace search is limited to 100 requests; narrow the time range to investigate."
+      }
+    },
+    {
+      "id": 102,
       "type": "timeseries",
+      "title": "Per-request category p50",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "cadenza-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 8,
+        "h": 8
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5,sum by(le)(rate(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__rate_interval])))",
-          "instant": false,
-          "range": true,
-          "legendFormat": "p50"
-        },
-        {
-          "refId": "B",
-          "expr": "histogram_quantile(0.95,sum by(le)(rate(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__rate_interval])))",
-          "instant": false,
-          "range": true,
-          "legendFormat": "p95"
-        },
-        {
-          "refId": "C",
-          "expr": "histogram_quantile(0.99,sum by(le)(rate(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__rate_interval])))",
-          "instant": false,
-          "range": true,
-          "legendFormat": "p99"
+          "expr": "histogram_quantile(0.5, sum by (le, category) (rate(cadenza_request_category_duration_seconds_bucket{route=~\"$route\",route=~\"/.*\",category=~\"$category\",measurement=\"$measurement\"}[$__rate_interval])))",
+          "legendFormat": "{{category}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 4,
-        "w": 12,
-        "h": 8
-      }
-    },
-    {
-      "id": 30,
-      "title": "Call volume over time",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by(method,route)(increase(cadenza_http_requests_total{job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__interval]))",
-          "instant": false,
-          "range": true,
-          "legendFormat": "{{method}} {{route}}",
-          "interval": "1m"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
           "custom": {
-            "drawStyle": "bars",
-            "fillOpacity": 85,
-            "lineWidth": 0,
             "stacking": {
               "mode": "normal",
-              "group": "calls"
-            }
+              "group": "A"
+            },
+            "fillOpacity": 65,
+            "lineWidth": 1,
+            "drawStyle": "line"
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "description": "Estimated completed calls per non-overlapping time bucket, stacked by operation. Minimum bucket: 1 minute; bucket size grows with the time range. Includes error responses. Scrape-based estimates can be fractional.",
-      "gridPos": {
-        "x": 12,
-        "y": 4,
-        "w": 12,
-        "h": 8
-      }
+      "description": "Stacked category percentiles. Stack height is the sum of independently calculated category percentiles, not the overall request percentile. Categories may overlap."
     },
     {
-      "id": 31,
-      "title": "Failed responses and cancellations",
+      "id": 103,
       "type": "timeseries",
+      "title": "Per-request category p95",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "cadenza-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 13,
+        "w": 8,
+        "h": 8
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(status)(increase(cadenza_http_requests_total{job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status=~\"4..|5..|cancelled\"}[$__interval]))",
-          "instant": false,
-          "range": true,
-          "legendFormat": "{{status}}",
-          "interval": "1m"
+          "expr": "histogram_quantile(0.95, sum by (le, category) (rate(cadenza_request_category_duration_seconds_bucket{route=~\"$route\",route=~\"/.*\",category=~\"$category\",measurement=\"$measurement\"}[$__rate_interval])))",
+          "legendFormat": "{{category}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "min": 0,
+          "unit": "s",
           "custom": {
-            "drawStyle": "bars",
-            "fillOpacity": 70,
             "stacking": {
               "mode": "normal",
-              "group": "errors"
-            }
+              "group": "A"
+            },
+            "fillOpacity": 65,
+            "lineWidth": 1,
+            "drawStyle": "line"
           }
         },
         "overrides": []
       },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
+      "description": "Stacked category percentiles. Stack height is the sum of independently calculated category percentiles, not the overall request percentile. Categories may overlap."
+    },
+    {
+      "id": 104,
+      "type": "timeseries",
+      "title": "Per-request category p99",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cadenza-prometheus"
       },
-      "description": "Estimated counts per bucket. 4xx includes authentication failures and rate limits; 5xx indicates server/provider failures. Missing series means no recorded observations.",
+      "gridPos": {
+        "x": 16,
+        "y": 13,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (le, category) (rate(cadenza_request_category_duration_seconds_bucket{route=~\"$route\",route=~\"/.*\",category=~\"$category\",measurement=\"$measurement\"}[$__rate_interval])))",
+          "legendFormat": "{{category}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "fillOpacity": 65,
+            "lineWidth": 1,
+            "drawStyle": "line"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Stacked category percentiles. Stack height is the sum of independently calculated category percentiles, not the overall request percentile. Categories may overlap."
+    },
+    {
+      "id": 105,
+      "type": "timeseries",
+      "title": "Dependency / compute operations per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cadenza-prometheus"
+      },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 21,
         "w": 24,
-        "h": 7
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(category) (rate(cadenza_category_operations_total{route=~\"$route\",route=~\"/.*\",category=~\"$category\"}[$__rate_interval]))",
+          "legendFormat": "{{category}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "fillOpacity": 65,
+            "lineWidth": 1,
+            "drawStyle": "line"
+          }
+        }
       }
     },
     {
-      "id": 32,
+      "id": 107,
+      "type": "timeseries",
+      "title": "Failed dependency / compute operations per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cadenza-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(category) (rate(cadenza_category_errors_total{route=~\"$route\",route=~\"/.*\",category=~\"$category\"}[$__rate_interval]))",
+          "legendFormat": "{{category}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "fillOpacity": 65,
+            "lineWidth": 1,
+            "drawStyle": "line"
+          }
+        }
+      }
+    },
+    {
+      "id": 106,
       "type": "table",
-      "title": "Operations - calls and latency",
-      "description": "Busiest completed operations first. Calls and runtime percentile cover the selected dashboard range. Counts are estimates from scraped counters; includes error responses, excludes cancellations. Blank latency means insufficient observations.",
+      "title": "Requests - endpoint and trace ID",
+      "datasource": {
+        "type": "tempo",
+        "uid": "cadenza-tempo"
+      },
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 38,
         "w": 24,
-        "h": 10
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
+        "h": 14
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sort_desc(sum by(operation)(label_join(increase(cadenza_http_requests_total{job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "expr": "histogram_quantile(0.5,sum by(le,operation)(label_join(increase(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "C",
-          "expr": "histogram_quantile(0.95,sum by(le,operation)(label_join(increase(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "expr": "histogram_quantile(0.99,sum by(le,operation)(label_join(increase(cadenza_http_request_duration_seconds_bucket{histogram_schema=\"3\",job=\"cadenza-backend\",route=~\"$route\",route!~\"/health/.*|/test\",status!=\"cancelled\"}[$__range]),\"operation\",\" \",\"method\",\"route\")))",
-          "instant": true,
-          "range": false,
-          "format": "table"
+          "queryType": "traceql",
+          "query": "{ resource.service.name = \"cadenza-backend\" && name = \"http.request\" && span.http.route =~ \"^(/.*)$\" && span.http.route =~ \"^(${route:pipe})$\" } | select(span.http.route)",
+          "limit": 100,
+          "tableType": "spans"
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "noValue": "-",
-          "custom": {
-            "minWidth": 50
-          }
-        },
+        "defaults": {},
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "Calls"
+              "id": "byRegexp",
+              "options": "^(traceIdHidden|Trace ID)$"
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 68
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open waterfall",
+                    "url": "/d/cadenza-backend?${__url_time_range}&${route:queryparam}&var-traceId=${__value.raw}",
+                    "targetBlank": false
+                  }
+                ]
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": false
+                }
+              },
+              {
+                "id": "custom.hidden",
+                "value": false
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p50"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "s"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              },
-              {
-                "id": "custom.width",
-                "value": 82
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p95"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "s"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              },
-              {
-                "id": "custom.width",
-                "value": 82
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "p99"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "s"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              },
-              {
-                "id": "custom.width",
-                "value": 82
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "sortBy": [
-          {
-            "displayName": "Calls",
-            "desc": true
           }
         ]
       },
       "transformations": [
         {
-          "id": "merge",
-          "options": {}
-        },
-        {
           "id": "organize",
           "options": {
             "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "operation": "Operation",
-              "Value #A": "Calls",
-              "Value #B": "p50",
-              "Value #C": "p95",
-              "Value #D": "p99"
+              "traceName": true,
+              "name": true,
+              "spanID": true,
+              "service.name": true
             },
             "indexByName": {
-              "operation": 0,
-              "Value #A": 1,
-              "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4
+              "traceIdHidden": 0,
+              "http.route": 1,
+              "time": 2,
+              "traceService": 3,
+              "duration": 4
+            },
+            "renameByName": {
+              "traceIdHidden": "Trace ID",
+              "http.route": "Endpoint",
+              "time": "Start time",
+              "traceService": "Service"
             }
           }
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "type": "traces",
+      "title": "Selected request waterfall",
+      "datasource": {
+        "type": "tempo",
+        "uid": "cadenza-tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 24,
+        "h": 18
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceId",
+          "query": "${traceId}"
+        }
+      ]
+    },
+    {
+      "id": 503,
+      "type": "row",
+      "title": "Trace pipeline health",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 109,
+          "type": "timeseries",
+          "title": "Trace pipeline warnings / errors",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cadenza-prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 69,
+            "w": 24,
+            "h": 5
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(cadenza_trace_pipeline_warnings_total[$__rate_interval]))",
+              "legendFormat": "SDK warnings/errors"
+            },
+            {
+              "refId": "B",
+              "expr": "sum(rate(tempo_discarded_spans_total[$__rate_interval]))",
+              "legendFormat": "Tempo discarded spans"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 510,
+      "title": "Background work and provider throttling",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 71,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 210,
+          "title": "Background job outcomes (range)",
+          "type": "timeseries",
+          "description": "Completed, failed and cancelled job passes. An idle pass can complete successfully.",
+          "gridPos": {
+            "x": 0,
+            "y": 72,
+            "w": 24,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by(job,outcome) (increase(cadenza_background_runs_total[$__range]))",
+              "legendFormat": "{{job}} · {{outcome}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            }
+          ]
+        },
+        {
+          "id": 211,
+          "title": "Provider throttling / second",
+          "type": "timeseries",
+          "description": "Upstream 429s and Apple Music cooldowns. Local API and provider quotas are in the admission panels.",
+          "gridPos": {
+            "x": 0,
+            "y": 79,
+            "w": 24,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by(provider,outcome) (rate(cadenza_provider_throttles_total{job=\"cadenza-backend\",provider=~\".*\"}[$__rate_interval]))",
+              "legendFormat": "{{provider}} · {{outcome}}",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            }
+          ]
         }
       ]
     }

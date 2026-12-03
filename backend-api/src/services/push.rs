@@ -117,6 +117,7 @@ impl PushService {
     /// Sends `message` to every token any of `user_ids` has. Users with none
     /// get nothing. Tokens the send tickets call dead are deleted. The rest
     /// wait for their receipt. Failures are logged, never returned.
+    #[tracing::instrument(target = "cadenza_trace", name = "push.send_to_users", skip_all)]
     pub(super) async fn send_to_users(
         &self,
         db: &DatabaseConnection,
@@ -148,7 +149,13 @@ impl PushService {
         if messages.is_empty() {
             return;
         }
-        let tickets = match self.expo.send_push_notifications(messages).await {
+        let tickets = match crate::telemetry::dependency(
+            "expo",
+            "expo.push.send",
+            self.expo.send_push_notifications(messages),
+        )
+        .await
+        {
             Ok(tickets) => tickets,
             Err(err) => {
                 eprintln!("{LOG_TAG}: send failed: {err}");
@@ -201,24 +208,29 @@ impl PushService {
     /// Reads the receipts that are due and deletes the tokens they call dead.
     /// A receipt Expo has not written yet goes back in the queue until it is a
     /// day old. So does a chunk whose request failed.
-    async fn check_receipts(&self, db: &DatabaseConnection) {
+    async fn check_receipts(&self, db: &DatabaseConnection) -> Result<(), ()> {
         let now = Instant::now();
         let due = self.take_due_receipts(now);
         if due.is_empty() {
-            return;
+            return Ok(());
         }
+        let mut failed = false;
         let mut dead = Vec::new();
         let mut retry = Vec::new();
         let mut due = due.into_iter().peekable();
         while due.peek().is_some() {
             let chunk: Vec<PendingReceipt> = due.by_ref().take(RECEIPT_CHUNK).collect();
-            let receipts = match self
-                .expo
-                .get_push_notification_receipts(chunk.iter().map(|r| r.id.clone()))
-                .await
+            let receipts = match crate::telemetry::dependency(
+                "expo",
+                "expo.push.receipts",
+                self.expo
+                    .get_push_notification_receipts(chunk.iter().map(|r| r.id.clone())),
+            )
+            .await
             {
                 Ok(receipts) => receipts,
                 Err(err) => {
+                    failed = true;
                     eprintln!("{LOG_TAG}: reading receipts failed: {err}");
                     HashMap::new()
                 }
@@ -250,6 +262,7 @@ impl PushService {
             }
         }
         delete_dead_tokens(db, &dead).await;
+        if failed { Err(()) } else { Ok(()) }
     }
 }
 
@@ -278,7 +291,7 @@ pub fn spawn_receipt_check(push: PushService, db: DatabaseConnection, work: Back
             if work.is_stopping() {
                 break;
             }
-            push.check_receipts(&db).await;
+            let _ = crate::telemetry::background("push_receipts", push.check_receipts(&db)).await;
         }
     });
 }

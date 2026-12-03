@@ -60,13 +60,28 @@ impl BackgroundTasks {
         F::Output: Send + 'static,
     {
         let force = self.force.clone();
-        self.tasks.spawn(async move {
-            tokio::select! {
-                biased;
-                _ = force.cancelled() => None,
-                output = future => Some(output),
+        use tracing::Instrument;
+        let parent = tracing::Span::current();
+        // Startup workers can run for the process lifetime. Do not put all
+        // their iterations into one unbounded trace.
+        let span = if parent.is_disabled() {
+            tracing::Span::none()
+        } else {
+            let span =
+                tracing::info_span!(target: "cadenza_trace", parent: None, "background.task");
+            span.follows_from(parent);
+            span
+        };
+        self.tasks.spawn(
+            async move {
+                tokio::select! {
+                    biased;
+                    _ = force.cancelled() => None,
+                    output = future => Some(output),
+                }
             }
-        })
+            .instrument(span),
+        )
     }
 
     /// Call after HTTP has drained so no untracked request can enqueue work.

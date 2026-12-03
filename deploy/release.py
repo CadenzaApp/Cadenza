@@ -114,6 +114,8 @@ def main():
         "linux/arm64",
         "--label",
         "org.opencontainers.image.revision=" + commit,
+        "--build-arg",
+        "SOURCE_COMMIT=" + commit,
     ]
     for name in ("UV", "RUST", "PYTHON"):
         command += [

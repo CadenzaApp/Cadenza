@@ -170,6 +170,7 @@ impl Scope {
 /// One query, one pass over the user's rows: each metric is a `filter`ed
 /// aggregate in the same select, so adding metrics does not add round trips. A
 /// user with no events gets a zero for every metric, never an empty map.
+#[tracing::instrument(target = "cadenza_trace", name = "analytics.get_summary", skip_all)]
 pub async fn get_summary(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -243,6 +244,7 @@ pub struct TrendPoint {
 ///
 /// `unique_songs` counts distinct per bucket, so its buckets do not sum to the
 /// summary's figure. That is the honest reading of "different songs that week".
+#[tracing::instrument(target = "cadenza_trace", name = "analytics.get_trend", skip_all)]
 pub async fn get_trend(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -363,6 +365,11 @@ pub struct EntityPlays {
 /// recorded before the client started writing them is invisible to those two
 /// dimensions. Nothing is affected today because the log was empty when the
 /// payload gained them, which is why that change went first.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "analytics.get_top_entities",
+    skip_all
+)]
 pub async fn get_top_entities(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -531,6 +538,11 @@ fn tagged_plays(scope: &Scope) -> String {
 }
 
 /// The tags the user actually listens to, by plays of the songs they are on.
+#[tracing::instrument(
+    target = "cadenza_trace",
+    name = "analytics.get_top_tags_by_play",
+    skip_all
+)]
 pub async fn get_top_tags_by_play(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -637,6 +649,7 @@ pub struct TagShares {
 /// cannot count twice toward the same tag. Same tags as `tagged_plays`: the
 /// user's own, no activity tags. Same listens and duration rule as the
 /// `listening_ms` metric, so `total_ms` is that figure.
+#[tracing::instrument(target = "cadenza_trace", name = "analytics.get_tag_shares", skip_all)]
 pub async fn get_tag_shares(
     db: &impl ConnectionTrait,
     user_id: Uuid,
@@ -738,6 +751,7 @@ pub struct HeatmapCell {
 /// client's to lay out, so an empty cell has nothing to say here. Tags are
 /// counted on the same terms as [`get_top_tags_by_play`], so a cell's tag and
 /// the tag ranking cannot disagree.
+#[tracing::instrument(target = "cadenza_trace", name = "analytics.get_heatmap", skip_all)]
 pub async fn get_heatmap(
     db: &impl ConnectionTrait,
     user_id: Uuid,
