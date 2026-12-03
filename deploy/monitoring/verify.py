@@ -105,6 +105,9 @@ def load_dashboards():
         assert dashboard["title"] == expected["title"]
         panels = list(walk_panels(dashboard["panels"]))
         assert {p["id"] for p in panels} == {p["id"] for p in walk_panels(expected["panels"])}
+        waterfall = target(dashboard, "Selected request waterfall")
+        # The browser resolves the variable and recognizes the resulting bare trace ID.
+        assert (waterfall["queryType"], waterfall["query"]) == ("traceql", "${traceId}")
         dashboards[path.stem] = dashboard
     return dashboards
 
@@ -172,7 +175,11 @@ def verify_panels(dashboards, request_id, model_id):
     # The selected route has braces, as it does in the live dashboard.
     search.update(refId="Search", datasource=tempo, query=search["query"].replace("${route:pipe}", ACCOUNT_ROUTE))
     waterfall = target(dashboards["account"], "Selected request waterfall")
-    waterfall.update(refId="Waterfall", datasource=tempo, query=waterfall["query"].replace("${traceId}", model_id))
+    # The browser resolves the variable and changes a bare ID to a traceId query.
+    waterfall.update(
+        refId="Waterfall", datasource=tempo, queryType="traceId",
+        query=waterfall["query"].replace("${traceId}", model_id),
+    )
 
     results = query_grafana([*queries, search, waterfall])
     assert any(

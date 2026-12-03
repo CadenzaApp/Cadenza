@@ -426,7 +426,7 @@
       "targets": [
         {
           "refId": "A",
-          "queryType": "traceId",
+          "queryType": "traceql",
           "query": "${traceId}"
         }
       ]
