@@ -88,10 +88,11 @@ impl Dimension {
         },
         Dimension {
             name: "query",
-            // the id is the query itself, encoded by the client, so the same
-            // query run twice is one row and the row can run it again
+            // Recency records the saved id and scope. Group with the original
+            // query encoding so existing analytics totals stay together.
             key_expr: "case when payload->>'source_kind' = 'query' \
-                       then nullif(btrim(payload->>'source_id'), '') end",
+                       then coalesce(nullif(btrim(payload->>'source_group_id'), ''), \
+                                     nullif(btrim(payload->>'source_id'), '')) end",
             label_expr: "payload->>'source_name'",
             sub_label_expr: "null::text",
             entity_id_expr: "case when payload->>'source_kind' = 'query' \

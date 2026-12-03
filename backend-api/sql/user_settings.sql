@@ -2,8 +2,7 @@
 -- profile, which is public social data. One row per user, created on first
 -- PATCH /settings. A user with no row reads the column defaults.
 --
--- Additive and idempotent. Creates one table and touches nothing that already
--- exists.
+-- Idempotent. Creates the table or brings its settings columns up to date.
 --
 -- Applied by hand against Supabase, the same way the rest of this schema was.
 
@@ -31,9 +30,12 @@ create table if not exists user_settings (
     background_swatches jsonb,
     hide_explicit       boolean not null default false,
     -- suggested tag pills under songs in music lists
-    show_suggested_tags boolean not null default true,
+    show_suggested_tags boolean not null default false,
     updated_at          timestamptz not null default now()
 );
+
+-- Keep the default on existing tables without changing saved preferences.
+alter table user_settings alter column show_suggested_tags set default false;
 
 -- glass_intensity was replaced by glass_style. For a table made before that
 alter table user_settings

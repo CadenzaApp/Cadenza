@@ -144,6 +144,7 @@ export function useDeleteTag() {
             { path: "/tags" },
             // a song whose only tag this was is no longer Tagged
             ...ACTIVITY_TAG_READS,
+            { path: "/saved-queries" },
             // a deleted tag can drop out of the top tags or fall back to global
             ...ANALYTICS_READS,
         ],

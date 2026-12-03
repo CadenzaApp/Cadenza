@@ -227,6 +227,7 @@ export function InviteCodePopup({
             </ModalPopup>
             <ModalPopup
                 visible={confirmRegen}
+                variant="solid"
                 onClose={closeConfirm}
                 title="Regenerate code"
             >

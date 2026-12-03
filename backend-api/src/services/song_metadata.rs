@@ -70,9 +70,23 @@ pub struct SongMetadata {
 }
 
 impl SongMetadata {
-    /// `"<title> by <artist>"`, the shape `TagGenerator::generate_tags` takes.
+    /// Title, artist, and any catalog genres and release date, for the tag generator.
     pub fn description(&self) -> String {
-        format!("{} by {}", self.title, self.artist_name)
+        let mut description = format!("{} by {}", self.title, self.artist_name);
+        if !self.genre_names.is_empty() {
+            description.push_str(&format!(
+                "; Apple Music genres: {}",
+                serde_json::json!(self.genre_names)
+            ));
+        }
+        if let Some(date) = self
+            .release_date
+            .as_deref()
+            .filter(|date| !date.trim().is_empty())
+        {
+            description.push_str(&format!("; release date: {date}"));
+        }
+        description
     }
 }
 
@@ -946,7 +960,18 @@ mod tests {
 
     #[test]
     fn description_is_the_shape_tag_generation_takes() {
-        assert_eq!(song("a", "One").description(), "One by artist");
+        let mut metadata = song("a", "One");
+        assert_eq!(metadata.description(), "One by artist");
+        metadata.genre_names = vec!["Metal".into(), "Music".into()];
+        assert_eq!(
+            metadata.description(),
+            r#"One by artist; Apple Music genres: ["Metal","Music"]"#
+        );
+        metadata.release_date = Some("1989-01-01".into());
+        assert_eq!(
+            metadata.description(),
+            r#"One by artist; Apple Music genres: ["Metal","Music"]; release date: 1989-01-01"#
+        );
     }
 
     // ----- the id cap, no api calls -----

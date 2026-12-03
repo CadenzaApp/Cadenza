@@ -10,10 +10,38 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::db::analytics::{
-    CellTag, EntityPlays, HeatmapCell, SongReplays, TagListening, TagPlays, TagShares, TrendPoint,
+    CellTag, EntityPlays, HeatmapCell, LastSourcePlay, SongReplays, TagListening, TagPlays,
+    TagShares, TrendPoint,
 };
 use crate::routes::json::tag::TagType;
 use crate::services::analytics::metrics::MetricUnit;
+
+#[derive(Serialize)]
+pub struct RecentSongPlay {
+    pub song_id: String,
+    pub played_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct SourcePlayback {
+    pub kind: String,
+    pub id: String,
+    pub played_at: DateTime<Utc>,
+    pub name: Option<String>,
+    pub sample_song_id: String,
+}
+
+impl From<LastSourcePlay> for SourcePlayback {
+    fn from(play: LastSourcePlay) -> Self {
+        Self {
+            kind: play.kind,
+            id: play.id,
+            played_at: play.played_at,
+            name: play.name,
+            sample_song_id: play.sample_song_id,
+        }
+    }
+}
 
 /// One event as the client sends it. The user id is never in here; it comes from
 /// the JWT.

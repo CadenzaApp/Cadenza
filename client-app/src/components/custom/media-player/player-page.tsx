@@ -23,6 +23,7 @@ import Animated, {
     runOnJS,
     useAnimatedStyle,
     useSharedValue,
+    withSequence,
     withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -54,6 +55,7 @@ import { MediaPlayerQueue } from "./queue-view";
 import { MediaPlayerTransport } from "./transport-controls";
 
 const PLAYBACK_PROGRESS_INTERPOLATION_MS = 800;
+const PLAYBACK_PROGRESS_CATCH_UP_MS = 200;
 
 /** Room the artwork must leave for everything stacked below it. */
 const TRANSPORT_ROW_HEIGHT = 80;
@@ -218,19 +220,33 @@ export function PlayerPage() {
             return;
         }
 
-        // Playback snapshots arrive periodically. Move toward the expected
-        // next position on the UI thread so the bar stays fluid between them.
+        // Catch up in 200 ms, then follow the playback clock until the next snapshot.
         animatedPlaybackProgress.set(
-            withTiming(
-                Math.min(
-                    confirmedPosition +
-                        PLAYBACK_PROGRESS_INTERPOLATION_MS / 1000,
-                    duration,
+            withSequence(
+                withTiming(
+                    Math.min(
+                        confirmedPosition +
+                            PLAYBACK_PROGRESS_CATCH_UP_MS / 1000,
+                        duration,
+                    ),
+                    {
+                        duration: PLAYBACK_PROGRESS_CATCH_UP_MS,
+                        easing: Easing.linear,
+                    },
                 ),
-                {
-                    duration: PLAYBACK_PROGRESS_INTERPOLATION_MS,
-                    easing: Easing.linear,
-                },
+                withTiming(
+                    Math.min(
+                        confirmedPosition +
+                            PLAYBACK_PROGRESS_INTERPOLATION_MS / 1000,
+                        duration,
+                    ),
+                    {
+                        duration:
+                            PLAYBACK_PROGRESS_INTERPOLATION_MS -
+                            PLAYBACK_PROGRESS_CATCH_UP_MS,
+                        easing: Easing.linear,
+                    },
+                ),
             ),
         );
     }, [animatedPlaybackProgress, duration, isLoading, isPlaying, progress]);
@@ -401,6 +417,7 @@ export function PlayerPage() {
                     onToggleShuffle={toggleShuffle}
                     onCycleRepeat={cycleRepeat}
                     editable={!live || live.can.edit_queue}
+                    canPlayUpcoming={!live || live.can.control}
                     queueCount={
                         live
                             ? `${live.up_next.length + (live.current ? 1 : 0)}/${MAX_SESSION_QUEUE}`

@@ -2,7 +2,7 @@
 //! each one holds. A saved query's songs are what it matched when it was saved or last
 //! rerun, not a live result. See `services::saved_queries` for how they are stored.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
 use sea_orm::{
@@ -12,8 +12,10 @@ use sea_orm::{
 };
 
 use crate::db::audience::{PrivacyField, can_see_field};
-use crate::db::entity::{saved_queries, saved_query_songs};
+use crate::db::entity::{saved_queries, saved_query_songs, tags};
+use crate::db::queries::collect_tag_ids;
 use crate::err::CadenzaError;
+use crate::routes::json::query::Query;
 
 /// The most artwork urls a saved query's cover holds.
 pub const MAX_ARTWORK_URLS: usize = 4;
@@ -64,6 +66,51 @@ pub async fn list_saved_queries(
         .order_by_desc(saved_queries::Column::SavedQueryId)
         .all(db)
         .await?)
+}
+
+/// Keeps saved queries whose referenced tags are still queryable.
+pub async fn filter_available_queries(
+    db: &DatabaseConnection,
+    user_id: Uuid,
+    saved: Vec<saved_queries::Model>,
+) -> Result<Vec<saved_queries::Model>, CadenzaError> {
+    let mut ids = HashSet::new();
+    let parsed: Vec<_> = saved
+        .into_iter()
+        .filter_map(|model| {
+            let query: Query = serde_json::from_value(model.query.clone()).ok()?;
+            let mut referenced = HashSet::new();
+            collect_tag_ids(&query.root, &mut referenced);
+            ids.extend(referenced.iter().copied());
+            Some((model, referenced))
+        })
+        .collect();
+    let available: HashMap<_, _> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        tags::Entity::find()
+            .filter(tags::Column::TagId.is_in(ids))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|tag| (tag.tag_id, tag))
+            .collect()
+    };
+    Ok(parsed
+        .into_iter()
+        .filter_map(|(model, referenced)| {
+            referenced
+                .iter()
+                .all(|id| {
+                    available.get(id).is_some_and(|tag| {
+                        tag.is_activity
+                            || tag.user_id == Some(user_id)
+                            || (model.consider_default_tags && tag.user_id.is_none())
+                    })
+                })
+                .then_some(model)
+        })
+        .collect())
 }
 
 #[derive(FromQueryResult)]

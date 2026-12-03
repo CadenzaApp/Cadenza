@@ -22,7 +22,8 @@ the user's choice.
 | `saved-queries-view.tsx`      | Queries: the user's saved queries, or only the ones shared on their profile on `LibraryList` (+ in the rail goes to the Cadenza tab), favorites first, each with its saved cover. A row opens its stored songs on `/query-results`; the trash icon deletes it. |
 | `play-queue.ts`               | `mapInOrder` and `concatUnique`, for one queue built from several lists. Tested.                                                                                                                                                                               |
 | `use-play-lists.ts`           | `usePlayLists`: Play and Shuffle across many song lists (saved queries, shared playlists). Reads them a few at a time, each song once, at most 500.                                                                                                            |
-| `recently-added.tsx`          | `RecentlyAddedGrid`, the paged artwork grid that owns the screen scroll and reports it with `useScreenScroll`. Collection tiles open with the native zoom (`ZoomTile`).                                                                                        |
+| `recently-listened.tsx`       | `RecentlyListenedGrid`, the artwork grid that owns the index scroll. Playlist and query tiles open with `ZoomTile`.                                                                                                                                            |
+| `use-recent-listening.ts`     | Builds the grid from the signed-in user's counted plays and resolves artwork and destinations.                                                                                                                                                                 |
 | `tags-view.tsx`               | Every tag as a shared artwork tile, sorted by song count descending, opening `/tag/:tagId`. The Tags category's body.                                                                                                                                          |
 
 ## How it works
@@ -31,7 +32,7 @@ Six categories: `playlist`, `artist`, `album`, `song`, `query`, `tag`. `LIBRARY_
 display order and is the only place that order is written down.
 
 ```
-/library               the index: a CategoryRow per enabled category, then RecentlyAddedGrid
+/library               the index: a CategoryRow per enabled category, then RecentlyListenedGrid
   -> /library-categories          toggles which categories are enabled
   -> /library/category/:kind      normal tab-stack category view
        -> /collection/:kind/:id   one album's or playlist's songs
@@ -101,12 +102,14 @@ An artist row opens `/artist/:catalogId`, the same catalog artist screen the pla
 reaches. A library artist Apple knows no catalog equivalent for has nowhere to go, and
 `ArtistList` disables it.
 
-`RecentlyAddedGrid` renders Apple's own recently added feed, so a tile is an album, a playlist,
-or a song that was added on its own. A whole album added at once is one tile, not twelve. Albums
-and playlists open `/collection/:kind/:id`; songs play. It pages as you scroll, 24 items a time.
+`RecentlyListenedGrid` draws three distinct songs up front, then up to four albums, queries,
+and playlists mixed by most recent play in the past ten days. When fewer than four sources
+qualify, it starts with up to five songs. Additional distinct songs fill the end of the grid
+up to ten tiles total. Saved query matches open the saved results, where the options menu can
+rename the query. Albums show the artist and release year when available.
+Every tile also shows the time since its latest counted play on the artwork.
 
-The grid is the library screen's scroll container, not a section inside one: a paging list cannot
-live in a `ScrollView`, so the category rows are handed to it as `header`. Its `FlatList` is the
+The grid is the library screen's scroll container, with the category rows passed as `header`. Its `FlatList` is the
 direct child of `ScreenScrollMarker`, which registers the list through the nested native stack so
 scrolling can minimize the native tab bar and move the player inline.
 
@@ -122,7 +125,7 @@ scrolling can minimize the native tab bar and move the player inline.
 - `@/components/custom/artist-list::ArtistList` for the Artists category body.
 - `@/lib/routes/tags::useUserTags` from `tags-view.tsx`, which fetches its own tags.
 - `@/components/custom/collection-list`, `track-collection-view`, and `music-list` for the bodies.
-- `@/lib/playback::usePlaybackCommands` from `recently-added.tsx`, to play a tile.
+- `@/lib/playback::usePlaybackCommands` from `recently-listened.tsx`, to play a song tile.
 
 ## Gotchas
 

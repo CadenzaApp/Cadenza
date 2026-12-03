@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, useWindowDimensions } from "react-native";
 
 import { ModalPopup } from "@/components/custom/modal-popup";
 import { GlassConfirmDialog } from "@/components/ui/glass-confirm-dialog";
@@ -17,6 +17,10 @@ import { useMusicAccess } from "@/lib/use-music-access";
 import { OptionRow, useRunSessionWrite } from "./session-parts";
 import { useShownLiveSession } from "./use-current-session";
 
+function audioIcon(listening: boolean) {
+    return listening ? "volume-high-outline" : "volume-mute-outline";
+}
+
 /**
  * The player's live button, where shuffle used to be: a radio icon labeled
  * Go live, or Live while in a session. Outside a live session
@@ -31,6 +35,8 @@ export function LiveButton() {
     const router = useRouter();
     const { showToast } = useToast();
     const [menuOpen, setMenuOpen] = useState(false);
+    const guest = session !== null && session.my_role !== "host";
+    const listening = session?.my_listen_mode === "synced";
 
     function press() {
         if (session) {
@@ -53,14 +59,20 @@ export function LiveButton() {
                 accessibilityRole="button"
                 accessibilityLabel={
                     session
-                        ? `Live session ${session.name}, options`
+                        ? `Live session ${session.name}, ${guest ? (listening ? "audio on, " : "audio off, ") : ""}options`
                         : "Start a live session"
                 }
                 onPress={press}
                 className="h-12 min-w-12 items-center justify-center active:opacity-60"
             >
                 <Ionicons
-                    name={session ? "radio" : "radio-outline"}
+                    name={
+                        guest
+                            ? audioIcon(listening)
+                            : session
+                              ? "radio"
+                              : "radio-outline"
+                    }
                     size={22}
                     color={session ? brand : foreground}
                 />
@@ -101,6 +113,8 @@ function SessionMenu({
     const { showToast } = useToast();
     const run = useRunSessionWrite();
     const isHost = session.my_role === "host";
+    const { width } = useWindowDimensions();
+    const { foreground } = useAppTheme().colors;
     const synced = session.my_listen_mode === "synced";
     const [confirm, setConfirm] = useState<"end" | "leave" | null>(null);
     const [busy, setBusy] = useState(false);
@@ -126,7 +140,16 @@ function SessionMenu({
 
     return (
         <>
-            <ModalPopup visible={open} onClose={onClose} title={session.name}>
+            <ModalPopup
+                visible={open}
+                onClose={onClose}
+                title={session.name}
+                contentStyle={{
+                    width: "80.5%",
+                    maxWidth: 460,
+                    minWidth: Math.min(276, width - 32),
+                }}
+            >
                 <Text className="px-3 pb-2 text-sm text-muted-foreground">
                     Hosted by {session.host.username}
                 </Text>
@@ -152,6 +175,13 @@ function SessionMenu({
                     <>
                         {synced || fullPlayback ? (
                             <OptionRow
+                                icon={
+                                    <Ionicons
+                                        name={audioIcon(!synced)}
+                                        size={20}
+                                        color={foreground}
+                                    />
+                                }
                                 label={
                                     synced
                                         ? "Stop playing on this phone"

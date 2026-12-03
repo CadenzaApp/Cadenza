@@ -12,6 +12,25 @@
 
 import type { QueryJSON } from "./query-json";
 
+const AGO_UNITS = [
+    [31_536_000, "year"],
+    [2_592_000, "month"],
+    [604_800, "week"],
+    [86_400, "day"],
+    [3600, "hour"],
+    [60, "min"],
+] as const;
+
+export function formatPlaybackAgo(playedAt: number, now: number) {
+    if (!Number.isFinite(playedAt) || !Number.isFinite(now)) return undefined;
+    const elapsed = Math.max(60, Math.floor((now - playedAt) / 1000));
+    for (const [size, unit] of AGO_UNITS) {
+        if (elapsed < size) continue;
+        const count = Math.floor(elapsed / size);
+        return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+    }
+}
+
 /**
  * `playlist` is an Apple Music library playlist, `shared_playlist` a Cadenza
  * one (its id is the backend's playlist id), and `live_session` a live
@@ -35,19 +54,49 @@ export type PlaySource = {
     name: string;
 };
 
-/** What reruns a query: the tree and whether suggested tags were on. */
-export type QuerySource = { query: QueryJSON; suggested: boolean };
+/** What reruns a query, with a saved id when playback started from one. */
+export type QuerySource = {
+    query: QueryJSON;
+    suggested: boolean;
+    libraryOrTagged?: boolean;
+    savedId?: number;
+};
 
 /**
- * A query as a source id. The query is its own identity, since saved queries
- * do not exist, so the same query run twice ranks as one row. Both builders
- * emit their tree in a fixed key order, which keeps the string stable.
+ * The query source keeps enough data to reopen it even if a save is deleted.
  */
 export function encodeQuerySource(source: QuerySource): string {
     return JSON.stringify({
         query: source.query,
         suggested: source.suggested,
+        libraryOrTagged: source.libraryOrTagged,
+        savedId: source.savedId,
     });
+}
+
+/** Compare playback sources across JSONB round trips that reorder object keys. */
+export function querySourceKey(
+    source: QuerySource,
+    legacyName?: string,
+): string {
+    if (source.savedId !== undefined) return `saved:${source.savedId}`;
+    const { query, suggested, libraryOrTagged } = source;
+    return JSON.stringify(
+        {
+            query,
+            suggested,
+            libraryOrTagged,
+            legacyName: libraryOrTagged === undefined ? legacyName : undefined,
+        },
+        (_key, value) =>
+            value && typeof value === "object" && !Array.isArray(value)
+                ? Object.fromEntries(
+                      Object.keys(value)
+                          .sort()
+                          .map((key) => [key, value[key]]),
+                  )
+                : value,
+    );
 }
 
 /** The query back out of a source id, or null when it is not one. */
@@ -55,10 +104,24 @@ export function decodeQuerySource(id: string): QuerySource | null {
     try {
         const value: unknown = JSON.parse(id);
         if (typeof value !== "object" || value === null) return null;
-        const { query, suggested } = value as Record<string, unknown>;
+        const { query, suggested, libraryOrTagged, savedId } = value as Record<
+            string,
+            unknown
+        >;
         if (typeof query !== "object" || query === null) return null;
         if (!("where" in query)) return null;
-        return { query: query as QueryJSON, suggested: suggested === true };
+        return {
+            query: query as QueryJSON,
+            suggested: suggested === true,
+            ...(typeof libraryOrTagged === "boolean"
+                ? { libraryOrTagged }
+                : {}),
+            ...(typeof savedId === "number" &&
+            Number.isSafeInteger(savedId) &&
+            savedId > 0
+                ? { savedId }
+                : {}),
+        };
     } catch {
         return null;
     }

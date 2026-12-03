@@ -101,20 +101,22 @@ export function StartSessionScreen({
         }
         const settings = {
             name: trimmed,
-            default_role: roleValue,
             allow_join_without_code: joiningValue === "friends",
             approve_joins: approveValue,
         };
         setBusy(true);
         try {
             if (target) {
-                await writes.updateSession(
-                    quiet && !current
-                        ? { ...settings, listen_along: false }
-                        : settings,
-                );
+                await writes.updateSession({
+                    ...settings,
+                    ...(role !== null ? { default_role: role } : {}),
+                    ...(quiet && !current ? { listen_along: false } : {}),
+                });
             } else {
-                const { session_id } = await startLiveSession(settings);
+                const { session_id } = await startLiveSession({
+                    ...settings,
+                    default_role: roleValue,
+                });
                 await seedSession(session_id);
             }
             if (!current && openPlayer) router.replace("/player");
@@ -211,7 +213,7 @@ export function StartSessionScreen({
                     </Section>
                 ) : null}
 
-                <Section title="New people can">
+                <Section title="Guests can">
                     <SegmentedControl
                         size="sm"
                         options={ROLES}
@@ -220,6 +222,7 @@ export function StartSessionScreen({
                     />
                     <Text className="text-sm text-muted-foreground">
                         {ROLE_HELP[roleValue]}
+                        {current ? " Changing this applies to all guests." : ""}
                     </Text>
                 </Section>
 

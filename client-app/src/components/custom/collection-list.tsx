@@ -19,6 +19,7 @@ import { useScreenScroll } from "@/lib/screen-scroll";
 import { useVisibleItems } from "@/lib/use-visible-items";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
 import { collectionRoute } from "@/lib/music-routes";
+import { albumArtistAndYear } from "@/lib/release-date";
 
 const SKELETON_ROW_COUNT = 8;
 
@@ -135,8 +136,12 @@ export function CollectionListItem({
     const prefetch = usePrefetchCollectionSongs();
     // Playlists carry a curator in artistName and often no one at all.
     const subtitle =
-        collection.artistName ??
-        (collection.resourceKind === "playlist" ? "Playlist" : "Album");
+        collection.resourceKind === "playlist"
+            ? (collection.artistName ?? "Playlist")
+            : (albumArtistAndYear(
+                  collection.artistName,
+                  collection.releaseDate,
+              ) ?? "Album");
 
     return (
         <ZoomTile

@@ -106,24 +106,26 @@ export function ModalPopup({
                                     />
                                 </View>
                             ) : null}
-                            {title || headerRight ? (
-                                <View className="flex-row items-start gap-2">
-                                    {title ? (
-                                        <Text
-                                            className={cn(
-                                                "flex-1 text-lg font-semibold text-popover-foreground",
-                                                titleClassName,
-                                            )}
-                                        >
-                                            {title}
-                                        </Text>
-                                    ) : (
-                                        <View className="flex-1" />
-                                    )}
-                                    {headerRight}
-                                </View>
-                            ) : null}
-                            {children}
+                            <GlassLayer active={variant === "glass"}>
+                                {title || headerRight ? (
+                                    <View className="flex-row items-start gap-2">
+                                        {title ? (
+                                            <Text
+                                                className={cn(
+                                                    "flex-1 text-lg font-semibold text-popover-foreground",
+                                                    titleClassName,
+                                                )}
+                                            >
+                                                {title}
+                                            </Text>
+                                        ) : (
+                                            <View className="flex-1" />
+                                        )}
+                                        {headerRight}
+                                    </View>
+                                ) : null}
+                                {children}
+                            </GlassLayer>
                         </View>
                     </View>
                 </KeyboardAvoidingView>

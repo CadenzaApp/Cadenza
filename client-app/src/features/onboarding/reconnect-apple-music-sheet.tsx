@@ -6,7 +6,7 @@ import {
     AppleMusicHero,
     AppleMusicUnlocks,
     ConnectAppleMusicActions,
-    WhichAccountNote,
+    ConnectNotes,
 } from "@/features/account/apple-music-connect-ui";
 import { useConnectAppleMusic } from "@/features/account/apple-music-connection";
 import { SettingsSheet } from "@/features/account/settings-ui";
@@ -55,7 +55,7 @@ export function ReconnectAppleMusicSheet() {
                     onPress: () => router.back(),
                 }}
             />
-            <WhichAccountNote />
+            <ConnectNotes />
         </SettingsSheet>
     );
 }

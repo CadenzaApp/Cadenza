@@ -18,7 +18,7 @@ import {
     AppleMusicHero,
     AppleMusicUnlocks,
     ConnectAppleMusicActions,
-    WhichAccountNote,
+    ConnectNotes,
 } from "./apple-music-connect-ui";
 import { useConnectAppleMusic } from "./apple-music-connection";
 
@@ -87,7 +87,7 @@ function ConnectInPlace({ reason }: { reason: string }) {
                         message={message}
                         lastStatus={lastStatus}
                     />
-                    <WhichAccountNote />
+                    <ConnectNotes />
                 </Animated.ScrollView>
             </ScreenScrollMarker>
         </View>

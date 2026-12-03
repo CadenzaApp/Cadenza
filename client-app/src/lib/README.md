@@ -378,7 +378,7 @@ every cached playlist key by predicate afterwards.
 Every paged library read goes through one internal hook, `usePagedLibraryResult`. It owns the
 offset loop (request a page, read `nextOffset`, stop when the native side says there is no next
 page), so `useTracksFromLibrary`, `useLibraryAlbums`, `useUserPlaylists`, `useLibraryArtists`,
-`useRecentlyAdded`, `useLibrarySongSearch`, and `useCollectionSongs` are each only a key
+`useLibrarySongSearch` and `useCollectionSongs` are each only a key
 builder and a fetch. Adding
 another paged library read means writing those two things and nothing else. It is generic over
 the item type, so it pages `ArtistItem`s as happily as `MusicItem`s; both results have the same
@@ -387,7 +387,7 @@ waits for it, before every next page. The first page is 25 items so rows show up
 page after it is 100, Apple's cap, so a long list pages in two or three steps.
 
 `usePrefetchCollectionSongs` starts a collection's first page as a finger lands on it, in the
-Library lists and the Recently Added grid. It writes the page into the cache under the key
+Library lists. It writes the page into the cache under the key
 `useCollectionSongs` reads, and a screen that mounts while the request is in flight joins it rather
 than sending its own. The album and playlist screen then loads each next page as soon as the last one lands, not when
 the list nears its end, since it shows every song and a count of them (`TrackCollectionView`'s

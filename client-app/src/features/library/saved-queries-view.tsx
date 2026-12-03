@@ -11,6 +11,7 @@ import { describeQuery } from "@/lib/query-json";
 import type { QueryResultSong } from "@/lib/routes/queries";
 import {
     fetchSavedQuerySongs,
+    savedQueryResultsHref,
     useDeleteSavedQuery,
     useSavedQueries,
     type SavedQuery,
@@ -216,19 +217,6 @@ export function SavedQueryRow({
     const { brand } = useAppTheme().colors;
     const openScreen = useOpenScreen();
 
-    function open() {
-        openScreen({
-            pathname: "/query-results",
-            params: {
-                query: JSON.stringify(saved.query),
-                suggested: saved.consider_default_tags ? "1" : "",
-                library: saved.library_or_tagged ? "1" : "",
-                name: saved.name,
-                saved: String(saved.saved_query_id),
-            },
-        });
-    }
-
     return (
         <LibraryListRow
             title={saved.name}
@@ -236,7 +224,7 @@ export function SavedQueryRow({
             artworkUrls={saved.artwork_urls}
             fallbackIcon="funnel"
             accessibilityLabel={`Open ${saved.name}`}
-            onPress={open}
+            onPress={() => openScreen(savedQueryResultsHref(saved))}
             badge={
                 saved.favorite ? (
                     <Ionicons

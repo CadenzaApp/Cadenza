@@ -6,11 +6,12 @@
  * here before it is sent, survives a restart in AsyncStorage, and is only
  * dropped once the backend confirms it stored it.
  *
- * This file is the queue logic, pure and import-free apart from a type, so
+ * This file is the pure queue logic, so
  * `event-queue.test.ts` can run it under `node --test`. Persistence is
  * `event-queue-store.ts`, and `play-recorder.ts` drives both.
  */
 
+import { decodeQuerySource, encodeQuerySource } from "./play-source.ts";
 import type { TrackedEvent } from "./play-tracker";
 import type { TrackMetadata } from "./track-metadata";
 
@@ -108,6 +109,16 @@ export function toQueuedEvent(
         payload.source_kind = metadata.source.kind;
         payload.source_id = metadata.source.id;
         payload.source_name = metadata.source.name;
+        if (metadata.source.kind === "query") {
+            const source = decodeQuerySource(metadata.source.id);
+            if (source?.libraryOrTagged !== undefined) {
+                // Keep the existing Analytics grouping while recency uses the saved id.
+                payload.source_group_id = encodeQuerySource({
+                    query: source.query,
+                    suggested: source.suggested,
+                });
+            }
+        }
     }
 
     return {

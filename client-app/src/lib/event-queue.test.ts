@@ -254,3 +254,16 @@ test("a source lands as the three keys the playlist and query rankings read", ()
     assert.equal(wire.payload.source_id, '{"query":{}}');
     assert.equal(wire.payload.source_name, "Chill");
 });
+
+test("a saved query keeps its recency identity and original analytics group", () => {
+    const sourceId =
+        '{"query":{"where":{"and":[]}},"suggested":false,"libraryOrTagged":true,"savedId":42}';
+    const wire = convert(COUNTED, {
+        source: { kind: "query", id: sourceId, name: "Chill" },
+    });
+    assert.equal(wire.payload.source_id, sourceId);
+    assert.equal(
+        wire.payload.source_group_id,
+        '{"query":{"where":{"and":[]}},"suggested":false}',
+    );
+});

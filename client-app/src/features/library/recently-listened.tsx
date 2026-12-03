@@ -1,12 +1,12 @@
-import type { MusicItem } from "@apple-musickit";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useTheme } from "expo-router/react-navigation";
 import type { ReactNode } from "react";
 import { FlatList, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { usePrefetchCollectionSongs } from "@/lib/musickit-hooks";
 
+import { ErrorNotice } from "@/components/custom/error-notice";
 import { ZoomTile } from "@/components/custom/zoom-tile";
+import { PlaybackRecencyArtwork } from "@/components/custom/playback-recency-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RemoteArtwork } from "@/components/ui/remote-artwork";
 import { Text } from "@/components/ui/text";
@@ -14,42 +14,24 @@ import { useScreenOverlayInsets } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
 import { usePlaybackCommands } from "@/lib/playback";
-import { collectionRoute } from "@/lib/music-routes";
+import { formatPlaybackAgo } from "@/lib/play-source";
+import {
+    useRecentListening,
+    type RecentListeningItem,
+} from "./use-recent-listening";
 
 const SKELETON_TILE_COUNT = 6;
 const COLUMN_COUNT = 2;
 
-type RecentlyAddedGridProps = {
-    items: MusicItem[];
-    isLoading: boolean;
-    isLoadingNextPage: boolean;
-    hasNextPage: boolean;
-    onLoadNextPage: () => void;
-    /** Rendered above the section title. The library index puts its rows here. */
-    header?: ReactNode;
-};
-
 /**
- * The recently added feed as a two column artwork grid. Apple's feed is mixed,
- * so a tile can be an album, a playlist, or a song that was added on its own.
- * Tapping a collection opens it, tapping a song plays it.
- *
- * This owns the library screen's scroll, which is why the index's rows come in
- * as `header`: a grid this long has to page, and a paging list cannot live
- * inside a ScrollView.
+ * Two-column playback history grid. It owns the Library index scroll and
+ * receives the category rows as its header.
  */
-export function RecentlyAddedGrid({
-    items,
-    isLoading,
-    isLoadingNextPage,
-    hasNextPage,
-    onLoadNextPage,
-    header,
-}: RecentlyAddedGridProps) {
+export function RecentlyListenedGrid({ header }: { header?: ReactNode }) {
+    const { items, now, isLoading, error } = useRecentListening();
     const { listBottomInset } = useScreenOverlayInsets();
-    const scroll = useScreenScroll<FlatList<MusicItem>>();
+    const scroll = useScreenScroll<FlatList<RecentListeningItem>>();
     const { togglePlayback } = usePlaybackCommands();
-    const showSkeletons = isLoading && items.length === 0;
 
     return (
         <ScreenScrollMarker>
@@ -58,11 +40,18 @@ export function RecentlyAddedGrid({
                 className="flex-1 bg-background"
                 data={items}
                 numColumns={COLUMN_COUNT}
-                keyExtractor={(item) => `${item.resourceKind}:${item.id}`}
+                keyExtractor={(item) =>
+                    item.kind === "song" ? `song:${item.track.id}` : item.key
+                }
                 renderItem={({ item }) => (
-                    <RecentlyAddedTile
+                    <RecentlyListenedTile
                         item={item}
-                        onPlay={() => void togglePlayback(item)}
+                        now={now}
+                        onPress={
+                            item.kind === "song"
+                                ? () => void togglePlayback(item.track)
+                                : undefined
+                        }
                     />
                 )}
                 columnWrapperStyle={{
@@ -77,30 +66,22 @@ export function RecentlyAddedGrid({
                     <View>
                         {header}
                         <Text className="mb-4 mt-6 px-6 text-2xl font-bold tracking-tight">
-                            Recently Added
+                            Recently Listened
                         </Text>
                     </View>
                 }
                 ListEmptyComponent={
-                    showSkeletons ? (
+                    isLoading ? (
                         <TileSkeletons />
+                    ) : error ? (
+                        <ErrorNotice error={error} />
                     ) : (
                         <Text className="px-6 py-10 text-center text-muted-foreground">
-                            Nothing added to your library yet.
+                            No listening history yet.
                         </Text>
                     )
                 }
-                ListFooterComponent={
-                    isLoadingNextPage ? (
-                        <TileSkeletons />
-                    ) : (
-                        <View className="h-5" />
-                    )
-                }
-                onEndReached={() => {
-                    if (hasNextPage && !isLoadingNextPage) onLoadNextPage();
-                }}
-                onEndReachedThreshold={0.3}
+                ListFooterComponent={<View className="h-5" />}
                 showsVerticalScrollIndicator={false}
             />
         </ScreenScrollMarker>
@@ -121,54 +102,64 @@ function TileSkeletons() {
     );
 }
 
-function RecentlyAddedTile({
+function RecentlyListenedTile({
     item,
-    onPlay,
+    now,
+    onPress,
 }: {
-    item: MusicItem;
-    /** For a song, which plays rather than opening. */
-    onPlay: () => void;
+    item: RecentListeningItem;
+    now: number;
+    onPress?: () => void;
 }) {
     const { colors } = useTheme();
-    const prefetch = usePrefetchCollectionSongs();
-    const isSong = item.resourceKind === "song";
-    // Playlists carry a curator in artistName and often carry no one at all.
-    const subtitle = item.artistName ?? KIND_LABEL[item.resourceKind];
+    const isSong = item.kind === "song";
+    const title = isSong ? item.track.title : item.title;
+    const subtitle = isSong
+        ? (item.track.artistName ?? "Song")
+        : (item.subtitle ?? KIND_LABEL[item.kind]);
+    const artworkUrl = isSong
+        ? (item.track.artworkUrlLarge ?? item.track.artworkUrl)
+        : item.artworkUrl;
+    const recencyLabel = formatPlaybackAgo(item.playedAt, now);
 
     return (
         <ZoomTile
-            href={isSong ? null : collectionRoute(item)}
+            href={isSong ? null : item.href}
             accessibilityRole="button"
-            accessibilityLabel={
-                isSong ? `Play ${item.title}` : `Open ${item.title}`
-            }
-            // an album or playlist's songs start loading as the finger lands
-            onPressIn={() => {
-                if (!isSong) prefetch(item);
-            }}
-            onPress={isSong ? onPlay : undefined}
+            accessibilityLabel={[
+                isSong ? `Play ${title}` : `Open ${title}`,
+                recencyLabel,
+            ]
+                .filter(Boolean)
+                .join(", ")}
+            onPress={onPress}
             className="mb-5 w-[48%] active:opacity-80"
             artwork={
-                <View collapsable={false} className="aspect-square w-full">
+                <PlaybackRecencyArtwork
+                    collapsable={false}
+                    className="aspect-square w-full"
+                    label={recencyLabel}
+                    corners="lg"
+                >
                     <RemoteArtwork
-                        url={item.artworkUrlLarge ?? item.artworkUrl}
+                        url={artworkUrl}
                         className="h-full w-full rounded-lg"
                         fallback={
                             <Ionicons
-                                name={KIND_ICON[item.resourceKind]}
+                                name={KIND_ICON[item.kind]}
                                 size={28}
                                 color={colors.text}
                             />
                         }
                     />
-                </View>
+                </PlaybackRecencyArtwork>
             }
         >
             <Text
                 className="mt-2 font-semibold leading-tight"
                 numberOfLines={1}
             >
-                {item.title}
+                {title}
             </Text>
             <Text
                 className="mt-0.5 text-sm leading-tight text-muted-foreground"
@@ -181,13 +172,16 @@ function RecentlyAddedTile({
 }
 
 const KIND_LABEL = {
-    song: "Song",
     album: "Album",
     playlist: "Playlist",
+    shared_playlist: "Shared playlist",
+    query: "Query",
 } as const;
 
 const KIND_ICON = {
-    song: "musical-notes",
     album: "disc",
+    song: "musical-notes",
     playlist: "list",
+    shared_playlist: "list",
+    query: "funnel",
 } as const;

@@ -42,7 +42,8 @@ export function PeekCarousel<T>({
     keyOf,
     renderItem,
     visible = 2,
-    peek = DEFAULT_PEEK,
+    peek: fixedPeek = DEFAULT_PEEK,
+    peekFraction,
     gap = DEFAULT_GAP,
     gutter = DEFAULT_GUTTER,
     trailing,
@@ -54,15 +55,24 @@ export function PeekCarousel<T>({
     /** Items shown whole before the peek. */
     visible?: number;
     peek?: number;
+    /** Fraction of the next item to show, overriding the fixed peek width. */
+    peekFraction?: number;
     gap?: number;
     gutter?: number;
     /** Drawn after the items, at item width, like a See all tile. */
     trailing?: (width: number) => ReactNode;
 }) {
     const { width: screenWidth } = useWindowDimensions();
+    const available = screenWidth - gutter - gap * visible;
     const itemWidth = Math.floor(
-        (screenWidth - gutter - peek - gap * visible) / visible,
+        peekFraction === undefined
+            ? (available - fixedPeek) / visible
+            : available / (visible + peekFraction),
     );
+    const peek =
+        peekFraction === undefined
+            ? fixedPeek
+            : available - visible * itemWidth;
     const count = items.length + (trailing ? 1 : 0);
     const overflows = count > visible;
 

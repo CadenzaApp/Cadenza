@@ -15,7 +15,6 @@ import {
     type PickerOption,
     type PickerSection,
 } from "@/components/custom/option-picker";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
     FloatingTopButton,
@@ -30,7 +29,6 @@ import {
 } from "@/lib/routes/tags";
 import {
     defaultDirection,
-    directionLabels,
     fieldKey,
     fieldType,
     hasDirection,
@@ -44,7 +42,6 @@ import {
 import { METADATA_TAG_COLOR } from "@/lib/song-metadata-tags";
 import { TAG_TYPE_ICONS } from "@/lib/tag-values";
 import type { Tag } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 import type { MusicListArrangePlacement } from "./types";
 
@@ -278,27 +275,37 @@ function ChoiceRow({
                 <Ionicons name="chevron-down" size={18} color={colors.text} />
             </Pressable>
             {choice && hasDirection(choice.field) ? (
-                <View className="flex-row gap-2">
-                    {(["ascending", "descending"] as const).map((direction) => {
-                        const selected = choice.direction === direction;
-                        return (
-                            <Button
-                                key={direction}
-                                variant={selected ? "secondary" : "ghost"}
-                                className={cn(
-                                    "h-10 flex-1 rounded-lg",
-                                    selected && "border border-border",
-                                )}
-                                onPress={() => onDirection(direction)}
-                                accessibilityState={{ selected }}
-                            >
-                                <Text className="text-sm" numberOfLines={1}>
-                                    {directionLabels(choice.field)[direction]}
-                                </Text>
-                            </Button>
-                        );
-                    })}
-                </View>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                        choice.direction === "ascending"
+                            ? "Ascending, switch to descending"
+                            : "Descending, switch to ascending"
+                    }
+                    onPress={() =>
+                        onDirection(
+                            choice.direction === "ascending"
+                                ? "descending"
+                                : "ascending",
+                        )
+                    }
+                    className="min-h-10 flex-row items-center justify-center gap-2 rounded-lg border border-border bg-secondary px-3 active:opacity-70"
+                >
+                    <Text className="text-sm">
+                        {choice.direction === "ascending"
+                            ? "Ascending"
+                            : "Descending"}
+                    </Text>
+                    <Ionicons
+                        name={
+                            choice.direction === "ascending"
+                                ? "chevron-up"
+                                : "chevron-down"
+                        }
+                        size={18}
+                        color={colors.text}
+                    />
+                </Pressable>
             ) : choice ? (
                 <Text className="text-xs text-muted-foreground">
                     Songs with this tag come first.

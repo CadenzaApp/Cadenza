@@ -23,6 +23,7 @@ type QueryOptionsMenuProps = {
     onToggleShared?: () => void;
     /** Opens the name prompt. Only offered while the query is not saved. */
     onSave: () => void;
+    onRename?: () => void;
     /** Only offered once the query is saved. */
     onRerun: () => void;
     /** Loads the query into the query builder. Only offered once saved. */
@@ -46,6 +47,7 @@ export function QueryOptionsMenu({
     onToggleFavorite,
     onToggleShared,
     onSave,
+    onRename,
     onRerun,
     onOpenInBuilder,
     onClose,
@@ -59,6 +61,16 @@ export function QueryOptionsMenu({
         onPress: onToggleFavorite,
     };
     const savedActions: MusicListAction<null>[] = [
+        ...(onRename
+            ? [
+                  {
+                      id: "rename",
+                      label: "Rename query",
+                      icon: "pencil-outline" as const,
+                      onPress: onRename,
+                  },
+              ]
+            : []),
         {
             id: "rerun",
             label: "Rerun query",

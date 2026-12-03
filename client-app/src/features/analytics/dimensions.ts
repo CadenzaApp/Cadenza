@@ -48,7 +48,12 @@ export type PlaylistRoute = {
 
 export type QueryRoute = {
     pathname: "/query-results";
-    params: { query: string; suggested: string; name?: string };
+    params: {
+        query: string;
+        suggested: string;
+        library?: string;
+        name?: string;
+    };
 };
 
 export type SharedPlaylistRoute = {
@@ -135,6 +140,7 @@ export function queryRouteFor(entity: RankedEntity): QueryRoute | null {
         params: {
             query: JSON.stringify(source.query),
             suggested: source.suggested ? "1" : "",
+            ...(source.libraryOrTagged ? { library: "1" } : {}),
             name: entity.label ?? undefined,
         },
     };

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { useAccount } from "../account";
+import { querySourceKey } from "../play-source";
 import type { QueryJSON } from "@/lib/query-json";
 
 import {
@@ -34,6 +35,31 @@ export type SavedQuery = {
     /** Shown on the user's profile. */
     shared: boolean;
 };
+
+/** Opens saved results with the matching settings while the saved row loads. */
+export function savedQueryResultsHref(saved: SavedQuery) {
+    return {
+        pathname: "/query-results" as const,
+        params: {
+            query: JSON.stringify(saved.query),
+            suggested: saved.consider_default_tags ? "1" : "",
+            library: saved.library_or_tagged ? "1" : "",
+            name: saved.name,
+            saved: String(saved.saved_query_id),
+        },
+    };
+}
+
+export function savedQuerySourceKey(saved: SavedQuery, legacy = false) {
+    return querySourceKey(
+        {
+            query: saved.query,
+            suggested: saved.consider_default_tags,
+            savedId: legacy ? undefined : saved.saved_query_id,
+        },
+        saved.name,
+    );
+}
 
 /** A query shared on a profile, as `GET /saved-queries/users/{id}` lists it. */
 export type ProfileQuery = Pick<
@@ -83,10 +109,14 @@ function savedQueryReads(savedQueryId?: number): APIDataEndpoint[] {
 }
 
 /** Every query the user saved, favorites first, then newest first. */
-export function useSavedQueries(enabled = true) {
-    const x = useAPIData<SavedQuery[]>(SAVED_QUERIES_PATH, undefined, {
-        enabled,
-    });
+export function useSavedQueries(enabled = true, availableOnly = false) {
+    const x = useAPIData<SavedQuery[]>(
+        SAVED_QUERIES_PATH,
+        availableOnly ? { available_only: true } : undefined,
+        {
+            enabled,
+        },
+    );
 
     return {
         savedQueries: x.data,

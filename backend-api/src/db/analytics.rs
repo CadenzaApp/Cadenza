@@ -26,6 +26,81 @@ use crate::services::analytics::{
     Bucket, Dimension, LISTEN_EVENTS, LISTENED_MS, Metric, TimeWindow, sanitize_timezone,
 };
 
+/// Latest counted play for each query or playlist source in the user's history.
+#[derive(sea_orm::FromQueryResult)]
+pub struct LastSourcePlay {
+    pub kind: String,
+    pub id: String,
+    pub played_at: DateTime<Utc>,
+    pub name: Option<String>,
+    pub sample_song_id: String,
+}
+
+pub async fn get_last_source_plays(
+    db: &impl ConnectionTrait,
+    user_id: Uuid,
+) -> Result<Vec<LastSourcePlay>, CadenzaError> {
+    use sea_orm::FromQueryResult;
+
+    Ok(LastSourcePlay::find_by_statement(crate::db::stmt(
+        "with latest as (
+         select distinct on (activity.kind, btrim(activity.id))
+                activity.kind,
+                btrim(activity.id) as id,
+                occurred_at as played_at,
+                nullif(btrim(activity.name), '') as name,
+                song_id as sample_song_id
+         from listening_events
+         cross join lateral (values
+             (payload->>'source_kind', payload->>'source_id', payload->>'source_name'),
+             ('artist', payload->>'artist_id', payload->>'artist_name'),
+             ('album', payload->>'album_id', payload->>'album_name')
+         ) as activity(kind, id, name)
+         where user_id = $1 and event_type = 'play_counted' and song_id is not null
+           and activity.kind in ('query', 'playlist', 'shared_playlist', 'artist', 'album')
+           and nullif(btrim(activity.id), '') is not null
+         order by activity.kind, btrim(activity.id), occurred_at desc, event_id desc
+         ), ranked as (
+             select latest.*, row_number() over (
+                 partition by kind order by played_at desc, id
+             ) as recency_rank
+             from latest
+         )
+         select kind, id, played_at, name, sample_song_id
+         from ranked
+         where kind not in ('artist', 'album') or recency_rank <= 12",
+        vec![user_id.into()],
+    ))
+    .all(db)
+    .await?)
+}
+
+/// Most recently played distinct song ids. Extra ids let the app skip tracks
+/// Apple Music cannot resolve and merge library and catalog copies.
+pub async fn get_recent_song_plays(
+    db: &impl ConnectionTrait,
+    user_id: Uuid,
+) -> Result<Vec<(String, DateTime<Utc>)>, CadenzaError> {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+
+    use crate::db::entity::listening_events::{Column, Entity};
+
+    Ok(Entity::find()
+        .select_only()
+        .column(Column::SongId)
+        .column_as(Column::OccurredAt.max(), "played_at")
+        .filter(Column::UserId.eq(user_id))
+        .filter(Column::EventType.eq("play_counted"))
+        .filter(Column::SongId.is_not_null())
+        .group_by(Column::SongId)
+        .order_by_desc(Column::OccurredAt.max())
+        .order_by_asc(Column::SongId)
+        .limit(25)
+        .into_tuple::<(String, DateTime<Utc>)>()
+        .all(db)
+        .await?)
+}
+
 /// A `where` fragment restricting rows to one user and a window, plus the values
 /// it binds, starting at `$1`.
 ///

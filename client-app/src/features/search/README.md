@@ -10,7 +10,7 @@ no catalog for, so ours is the user's own things: tags, saved queries, and playl
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `search-scope.tsx`                      | `SearchScopeToggle` and the `SearchScope` type. Apple Music vs Library.                                                                                                                                                                                                                                                                          |
 | `search-landing.tsx`                    | `SearchLanding`, the unfocused body. The three shelves, and where their headings go.                                                                                                                                                                                                                                                             |
-| `search-shelves.tsx`                    | `TagsShelf`, `QueriesShelf`, `PlaylistsShelf`. Each is a tappable heading with a chevron over a `PagedCarousel`.                                                                                                                                                                                                                                 |
+| `search-shelves.tsx`                    | The six-tag grid and the manually swiped query and playlist shelves.                                                                                                                                                                                                                                                                             |
 | `search-recents.tsx`                    | `SearchRecents`, the focused body before a search runs.                                                                                                                                                                                                                                                                                          |
 | `search-artists.tsx`                    | `SearchArtists`, the Artists section above the results.                                                                                                                                                                                                                                                                                          |
 | `recent-searches.ts`                    | `useRecentSearches`, the recents list over `AsyncStorage`. No UI.                                                                                                                                                                                                                                                                                |
@@ -31,25 +31,23 @@ focused     same top, MusicList of results for the active scope
 
 ### The shelves
 
-Top to bottom: Your Tags, Your Queries, Your Playlists. Each heading is a button with a chevron
+Top to bottom: Your Tags, Recent Artists, Recent Queries, Recent Playlists, Recent Albums. Each heading is a button with a chevron
 that pushes `/search/library/:kind` (`tag`, `query`, `playlist`), the Library category screen on
 the Search stack, so back returns to the shelves.
 
-- Tags: six tiles a page, three rows of two, in the Tags page's order (most songs first). Holding a
-  tile edits the tag there too.
-- Queries: three rows a page, every saved query (shared on the profile or not), on
-  `SavedQueryRow`, the Queries page's row, trash button and delete dialog included.
-- Playlists: three rows a page. Shared playlists first on `SharedPlaylistRow`, then the Apple
-  Music library's first page on `CollectionListItem`, the rows the Playlists page uses. Shared
-  go first because the library's would otherwise fill every page. Without library access only
-  shared ones show.
-
-Each shelf turns through at most 6 pages; the heading opens the rest. `PagedCarousel` turns a
-page every 6 seconds, and the Queries and Playlists shelves wait 2 and 4 seconds longer for
-their first turn so the three never move together. It stops while the screen is not focused,
-while a finger is on it, while a tag editor or delete dialog is open over it, and whenever Reduce
-Motion or a screen reader is on. A swipe or a tap on a page dot starts the wait over. A shelf with
-nothing in it says how to fill it rather than disappearing.
+- Tags show the first six tiles in the Tags page's order (most songs first), three rows of two.
+  Holding a tile edits the tag.
+- Queries and playlists use Analytics' `ShelfTile` in a manual `PeekCarousel`, two tiles and
+  half of the next. Playlists include shared and Apple Music library playlists. Search loads
+  more Apple Music pages while they could change the preview and shares the Library cache.
+- Both swipe rows sort by the latest counted play in `GET /analytics/source-playback`. Each tile
+  shows how long ago that was on the artwork. Items with no recorded play come last. The
+  shelves show up to twelve tiles, with the heading opening the full Library category.
+  Saved query history uses the saved id. Older plays are matched by name, query tree, and
+  suggested-tag setting.
+- The artist and album rows use the same playback read in most recent order. Albums show elapsed
+  time and artists show names. Recent Queries requests only saved queries with available tag
+  references.
 
 Focused hides its nested stack header with `navigation.setOptions({ headerShown: false })`,
 suppresses the native tab bar and compact player with `useSuppressBottomBars`, and pays the top
@@ -100,7 +98,7 @@ then lie about ids we try to play, so tapping one fetches the real track with
 - `@/lib/routes/saved-queries::useSavedQueries`, `@/lib/routes/shared-playlists::useSharedPlaylists`,
   and `@/lib/musickit-hooks::useUserPlaylists` for the other two shelves, the same keys as the
   Library pages, so opening a heading reads nothing again.
-- `@/features/library/saved-queries-view` and `@/features/shared-playlists` for the rows.
+- `@/features/analytics/ShelfTile` for the tiles and `@/features/shared-playlists` for shared artwork.
 - `@/components/ui/glass-surface` and `@/components/ui/glass-icon-button` for the field, the
   scope toggle, and the close button.
 - `@/components/custom/tag-pill::readableTextColor`, to pick black or white on a tag color.

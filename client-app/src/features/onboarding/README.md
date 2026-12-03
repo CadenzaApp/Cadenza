@@ -22,6 +22,7 @@ Getting into the app: splash, Cadenza login, then the Apple Music connect step.
 Splash, login, connect, and the `(tabs)` guard all route on `useOnboarding().step`, so they agree.
 Each screen redirects when the step is no longer its own: signing in moves login on, connecting or
 skipping moves connect on, and signing out (the back button on connect) sends it back to login.
+Sign up checks that both password fields match before calling Supabase.
 
 The connect step shows once per sign in. Connecting or skipping marks it done, and Cadenza sign
 out clears the mark. The Apple Music token is kept across a Cadenza sign out, so signing back in

@@ -109,7 +109,7 @@ fn default_settings(user_id: Uuid) -> user_settings::Model {
         tag_color_swatches: None,
         background_swatches: None,
         hide_explicit: false,
-        show_suggested_tags: true,
+        show_suggested_tags: false,
         auto_update_queries: false,
         updated_at: Utc::now().fixed_offset(),
     }

@@ -86,9 +86,8 @@ export type MusicListSelectionActionDefinition =
 
 export type MusicListMultiSelectConfig = {
     /**
-     * Exact left-to-right action order. Omit for Apply tags, Remove tags, then
-     * Add to queue. Built-ins are discriminated so labels cannot accidentally
-     * change behavior.
+     * Screen-specific actions, before the shared playlist and favorite actions.
+     * Omit for Apply tags, Remove tags, then Add to queue.
      */
     actions?: readonly MusicListSelectionActionDefinition[];
     /** Receives selected tracks in their current displayed order. */
