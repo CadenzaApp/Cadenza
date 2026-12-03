@@ -7,7 +7,11 @@ import { GlassButton } from "@/components/ui/glass-button";
 import { Text } from "@/components/ui/text";
 import { APPLE_MUSIC_GRADIENT } from "@/lib/theme";
 
-import { WHAT_IT_UNLOCKS, WHICH_ACCOUNT } from "./apple-music-copy";
+import {
+    RETURN_TO_CADENZA,
+    WHAT_IT_UNLOCKS,
+    WHICH_ACCOUNT,
+} from "./apple-music-copy";
 import { SettingsPoints } from "./settings-ui";
 
 /**
@@ -54,12 +58,22 @@ export function AppleMusicUnlocks() {
     );
 }
 
-/** Which account connecting uses, since Apple never says. */
-export function WhichAccountNote() {
+/**
+ * The small print on every connect page: which account connecting uses, since
+ * Apple never says, and on Android, how to get back from Apple Music.
+ */
+export function ConnectNotes() {
     return (
-        <Text className="px-2 text-center text-xs leading-4 text-muted-foreground">
-            {WHICH_ACCOUNT}
-        </Text>
+        <View className="gap-2 px-2">
+            <Text className="text-center text-xs leading-4 text-muted-foreground">
+                {WHICH_ACCOUNT}
+            </Text>
+            {RETURN_TO_CADENZA ? (
+                <Text className="text-center text-xs leading-4 text-muted-foreground">
+                    {RETURN_TO_CADENZA}
+                </Text>
+            ) : null}
+        </View>
     );
 }
 

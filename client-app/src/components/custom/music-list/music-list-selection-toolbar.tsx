@@ -289,9 +289,14 @@ function MusicListSelectionToolbarContent({
             onPress: () => setSelectedFavorites(false),
         });
     if (session?.can.suggest && requestSongs.length > 0) {
+        // A role that can edit the queue adds the songs straight to it,
+        // anyone else only suggests them to the host.
+        const requestLabel = session.can.edit_queue
+            ? "Queue all"
+            : "Request all";
         actions.push({
             id: "music-list:request-all",
-            label: "Request all",
+            label: requestLabel,
             icon: "hand-left-outline",
             onPress: async () => {
                 const sessionId = session.session_id;
@@ -318,7 +323,7 @@ function MusicListSelectionToolbarContent({
                     if (!sent) throw error;
                     setRequestProgress({ sessionId, sent: sentIds });
                     setActionError(
-                        `${sent} of ${requestSongs.length} songs sent. ${classifyError(error).detail} Request all again to send the rest.`,
+                        `${sent} of ${requestSongs.length} songs sent. ${classifyError(error).detail} ${requestLabel} again to send the rest.`,
                     );
                 }
             },

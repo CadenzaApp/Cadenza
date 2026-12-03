@@ -2,6 +2,11 @@ package expo.modules.applemusickit.AppleMusicKitModule
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -290,10 +295,22 @@ class AppleMusicKitModule : Module() {
             authManager = AuthenticationFactory.createAuthenticationManager(activity)
 
             try {
-                val intent = authManager!!.createIntentBuilder(devToken)
-                    .setHideStartScreen(true)
+                if (!hasUsableAppleMusic(activity)) throw ActivityNotFoundException()
+                // Opens Apple Music's sign in straight from this activity with the
+                // link Apple's SDK builds, skipping the SDK's own in-between
+                // activity. Apple Music returns by sending its task to the back, so
+                // if the user left it mid sign in they land on the home screen.
+                // Reopening Cadenza from its icon then clears every activity above
+                // MainActivity (singleTask), and the in-between one died there with
+                // the token. Started from here, the result waits on MainActivity.
+                val uri = Uri.Builder()
+                    .scheme("musicsdk")
+                    .authority("applemusic")
+                    .path("authenticate-v1")
+                    .appendQueryParameter("appPackage", activity.packageName)
+                    .appendQueryParameter("devToken", devToken)
                     .build()
-                activity.startActivityForResult(intent, APPLE_MUSIC_REQUEST_CODE)
+                activity.startActivityForResult(Intent(Intent.ACTION_VIEW, uri), APPLE_MUSIC_REQUEST_CODE)
             } catch (e: ActivityNotFoundException) {
                 // the sign in screen belongs to the Apple Music app, so there
                 // is nothing to open without it. a status, not a rejection,
@@ -303,7 +320,7 @@ class AppleMusicKitModule : Module() {
                 promise.resolve(
                     mapOf(
                         "status" to "failed",
-                        "error" to "Install the Apple Music app to connect your account."
+                        "error" to "Install or update the Apple Music app to connect your account."
                     )
                 )
             } catch (e: Exception) {
@@ -1575,6 +1592,20 @@ class AppleMusicKitModule : Module() {
 
     companion object {
         private const val APPLE_MUSIC_REQUEST_CODE = 0xA550
+
+        /** Apple's SDK only opens sign in on Apple Music 680 or newer. */
+        private fun hasUsableAppleMusic(context: Context): Boolean = try {
+            val info = context.packageManager.getPackageInfo("com.apple.android.music", 0)
+            val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            version >= 680
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
 
         /** Sent when the player's state, buffering, or current item changes. */
         private const val PLAYBACK_STATE_EVENT = "onPlaybackStateChange"

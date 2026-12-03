@@ -4,7 +4,6 @@ import { useRef, useState, type ComponentProps } from "react";
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
-    Platform,
     Pressable,
     ScrollView,
     View,
@@ -138,10 +137,11 @@ export function LoginScreen({ initialMode }: { initialMode?: LoginMode }) {
 
     return (
         <OnboardingBackdrop colors={CADENZA_NEBULA}>
-            <KeyboardAvoidingView
-                className="flex-1"
-                behavior={Platform.OS === "ios" ? "padding" : undefined}
-            >
+            {/* padding on Android too: edge to edge, Android no longer resizes
+                the window for the keyboard, so nothing else lifts the fields.
+                A window that does resize measures no overlap, so it is not
+                padded twice */}
+            <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView
                     contentContainerClassName="flex-grow justify-center gap-10 px-6 py-8"
                     keyboardShouldPersistTaps="handled"

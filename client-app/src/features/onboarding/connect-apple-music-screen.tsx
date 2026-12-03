@@ -10,7 +10,7 @@ import {
     AppleMusicHero,
     AppleMusicUnlocks,
     ConnectAppleMusicActions,
-    WhichAccountNote,
+    ConnectNotes,
 } from "@/features/account/apple-music-connect-ui";
 import { useConnectAppleMusic } from "@/features/account/apple-music-connection";
 import { useAccount } from "@/lib/account";
@@ -85,7 +85,7 @@ export function ConnectAppleMusicScreen() {
                     </AppleMusicBlurb>
                 </AppleMusicHero>
                 <AppleMusicUnlocks />
-                <WhichAccountNote />
+                <ConnectNotes />
             </ScrollView>
 
             <View className="absolute left-4" style={{ top: insets.top + 8 }}>

@@ -15,7 +15,7 @@ import {
     AppleMusicHero,
     AppleMusicUnlocks,
     ConnectAppleMusicActions,
-    WhichAccountNote,
+    ConnectNotes,
 } from "./apple-music-connect-ui";
 import {
     appleMusicStatus,
@@ -127,7 +127,7 @@ export function AppleMusicSettingsScreen() {
                         message={message}
                         lastStatus={lastStatus}
                     />
-                    <WhichAccountNote />
+                    <ConnectNotes />
                 </>
             ) : null}
 

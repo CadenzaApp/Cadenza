@@ -13,6 +13,12 @@ Import `Auth`, `MusicKit`, `Playback`, and their public types from
   `MusicUserTokenProvider` with cache bypass after the user grants access. The old
   `SKCloudServiceController.requestUserToken` path is deprecated and could return an opaque
   StoreKit client-invalid error after a developer-token change.
+- On Android, authorization opens Apple Music's sign in straight from `MainActivity`, with the
+  same `musicsdk://applemusic/authenticate-v1` link the SDK builds, not through the SDK's
+  `SDKUriHandlerActivity`. Apple Music returns by sending its own task to the back, so a user
+  who switched apps mid sign in lands on the home screen. Reopening Cadenza from its icon
+  clears every activity above the singleTask `MainActivity`, which lost the token when the SDK
+  activity held it. Now the result waits on `MainActivity` and arrives when the user comes back.
 - `MusicKit.getRecommendations()` reads `/v1/me/recommendations` and returns songs and artists. An album or playlist becomes one random song from its first track page, or, one time in three, that song's artist. A later call can pick a different song. Stations are skipped. The list holds at most five, and it stops at five, so later rows cost no catalog reads.
 - `MusicKit` searches the catalog, reads library pages and playlist tracks,
   reads or changes favorite state for songs, albums, and playlists, writes to

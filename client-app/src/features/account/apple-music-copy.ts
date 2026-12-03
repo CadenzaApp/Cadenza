@@ -26,3 +26,13 @@ export const WHICH_ACCOUNT =
     Platform.OS === "android"
         ? "Uses the account signed in to the Apple Music app. To use a different one, switch it there."
         : "Uses the Apple Music account on this iPhone. To use a different one, switch it in Settings > Media & Purchases.";
+
+/**
+ * Android only. After Continue, Apple Music hides itself instead of opening
+ * Cadenza, so someone who left it mid sign in lands on the home screen. The
+ * token waits for Cadenza, so opening it again finishes connecting.
+ */
+export const RETURN_TO_CADENZA =
+    Platform.OS === "android"
+        ? "If Apple Music leaves you on your home screen after you tap Continue, open Cadenza again to finish connecting."
+        : null;
