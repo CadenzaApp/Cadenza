@@ -1,5 +1,5 @@
 import { ACTIVITY_TAG_READS } from "./activity-tag-reads";
-import { ANALYTICS_READS } from "./analytics-reads";
+import { ANALYTICS_READS, PLAYBACK_RECENCY_READS } from "./analytics-reads";
 
 import { useAccount } from "../account";
 import { useAPIMutation } from "../api-actions";
@@ -52,6 +52,7 @@ export function useRecordEvents() {
             if (!played && !favorited) return analytics;
             return [
                 ...analytics,
+                ...(played ? PLAYBACK_RECENCY_READS : []),
                 ...ACTIVITY_TAG_READS,
                 // Total Plays moves in the same transaction as My Plays
                 ...(played ? [{ path: "/songs/metadata-tags" }] : []),

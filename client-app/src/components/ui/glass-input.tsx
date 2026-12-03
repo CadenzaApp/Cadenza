@@ -1,5 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { forwardRef, useState, type ComponentProps } from "react";
+import {
+    forwardRef,
+    useState,
+    type ComponentProps,
+    type ReactNode,
+} from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import {
@@ -15,6 +20,8 @@ type GlassInputProps = ComponentProps<typeof TextInput> & {
     icon?: IoniconName;
     /** Classes for the glass field around the input. */
     containerClassName?: string;
+    /** An action placed at the end of the field. */
+    trailing?: ReactNode;
 };
 
 /**
@@ -30,6 +37,7 @@ export const GlassInput = forwardRef<TextInput, GlassInputProps>(
         {
             icon,
             containerClassName,
+            trailing,
             className,
             editable,
             placeholder,
@@ -98,6 +106,7 @@ export const GlassInput = forwardRef<TextInput, GlassInputProps>(
                         {...props}
                     />
                 </View>
+                {trailing}
             </View>
         );
     },

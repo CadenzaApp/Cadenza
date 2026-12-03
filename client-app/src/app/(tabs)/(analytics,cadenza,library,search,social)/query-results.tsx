@@ -63,8 +63,11 @@ export default function QueryResultsScreen() {
     }>();
     const openedSavedId = parseSavedId(params.saved);
     // a live query saved from here
-    const [savedHereId, setSavedHereId] = useState<number | null>(null);
-    const savedId = openedSavedId ?? savedHereId;
+    const [savedHere, setSavedHere] = useState<{
+        id: number;
+        name: string;
+    } | null>(null);
+    const savedId = openedSavedId ?? savedHere?.id ?? null;
     const { savedQuery } = useSavedQuery(savedId);
     const { savedSongs, savedSongsLoaded, savedSongsErr } =
         useSavedQuerySongs(openedSavedId);
@@ -77,7 +80,10 @@ export default function QueryResultsScreen() {
     const considerDefaultTags = savedQuery
         ? savedQuery.consider_default_tags
         : params.suggested === "1";
-    const name = savedQuery?.name ?? params.name;
+    const savedName =
+        savedQuery?.name ??
+        (openedSavedId !== null ? params.name : savedHere?.name);
+    const name = savedName ?? params.name;
 
     // starts unsorted every time the screen opens, unless it was opened with
     // an arrangement (the assistant's), and is never saved
@@ -93,11 +99,13 @@ export default function QueryResultsScreen() {
                       id: encodeQuerySource({
                           query,
                           suggested: considerDefaultTags,
+                          libraryOrTagged,
+                          savedId: savedId ?? undefined,
                       }),
                       name: name || "Query",
                   }
                 : undefined,
-        [considerDefaultTags, name, query],
+        [considerDefaultTags, libraryOrTagged, name, query, savedId],
     );
     const mostRelevantTags = useMemo(
         () => parseRelevantTags(params.relevantTags),
@@ -235,12 +243,13 @@ export default function QueryResultsScreen() {
         coverUrls: computedCover.artworkUrls,
         coverSettled: coverSongs.length > 0 && !view.loading,
         storedArtwork,
-        onSaved: setSavedHereId,
+        onSaved: setSavedHere,
         openInBuilder,
     });
 
     return (
         <QueryResults
+            title={savedName}
             songs={view.sections ? view.shownTracks : view.tracks}
             artworkUrls={artworkUrls}
             tint={computedCover.tint}
@@ -338,7 +347,7 @@ function useQueryActions({
     coverSettled: boolean;
     /** Null until the saved query has loaded. */
     storedArtwork: readonly string[] | null;
-    onSaved: (savedId: number) => void;
+    onSaved: (saved: { id: number; name: string }) => void;
     /** Opens the saved query in the query builder. */
     openInBuilder: () => Promise<void>;
 }): QueryResultsActions {
@@ -375,6 +384,10 @@ function useQueryActions({
 
     return {
         saved: savedId === null ? null : { favorite, shared },
+        rename: async (name) => {
+            if (savedId === null) return;
+            await updateSavedQuery({ saved_query_id: savedId, name });
+        },
         save: async (name, favoriteOnSave) => {
             if (!query) return;
             const saved = await saveQuery({
@@ -385,7 +398,7 @@ function useQueryActions({
                 favorite: favoriteOnSave,
                 artwork_urls: coverUrls,
             });
-            onSaved(saved.saved_query_id);
+            onSaved({ id: saved.saved_query_id, name: saved.name });
         },
         setFavorite: async (nextFavorite) => {
             if (savedId === null) return;

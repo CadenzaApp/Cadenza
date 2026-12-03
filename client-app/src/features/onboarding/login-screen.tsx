@@ -1,9 +1,11 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Redirect } from "expo-router";
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
     Platform,
+    Pressable,
     ScrollView,
     View,
     type TextInput,
@@ -15,6 +17,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
 import { useAccount } from "@/lib/account";
 import { logHandledError } from "@/lib/log";
+import { useAppTheme } from "@/lib/theme";
 
 import { authErrorMessage } from "./auth-error-message";
 import {
@@ -31,6 +34,42 @@ const MODES = [
     { value: "signin", label: "Sign in", icon: "log-in-outline" },
     { value: "signup", label: "Sign up", icon: "person-add-outline" },
 ] as const;
+const PASSWORD_MISMATCH = "Enter the same password in both fields.";
+
+function PasswordInput({
+    placeholder,
+    editable,
+    ...props
+}: ComponentProps<typeof GlassInput>) {
+    const [visible, setVisible] = useState(false);
+    const { mutedForeground } = useAppTheme().colors;
+    return (
+        <GlassInput
+            {...props}
+            placeholder={placeholder}
+            editable={editable}
+            icon="lock-closed-outline"
+            secureTextEntry={!visible}
+            autoCapitalize="none"
+            autoCorrect={false}
+            trailing={
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${visible ? "Hide" : "Show"} ${placeholder?.toLowerCase() ?? "password"}`}
+                    disabled={editable === false}
+                    onPress={() => setVisible((current) => !current)}
+                    className="-mr-3 h-11 w-11 items-center justify-center rounded-full active:opacity-60"
+                >
+                    <Ionicons
+                        name={visible ? "eye-off-outline" : "eye-outline"}
+                        size={20}
+                        color={mutedForeground}
+                    />
+                </Pressable>
+            }
+        />
+    );
+}
 
 /** Step one of onboarding: a Cadenza account, by email and password. */
 export function LoginScreen({ initialMode }: { initialMode?: LoginMode }) {
@@ -39,10 +78,12 @@ export function LoginScreen({ initialMode }: { initialMode?: LoginMode }) {
     const [mode, setMode] = useState<LoginMode>(initialMode ?? "signin");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [confirmation, setConfirmation] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const passwordRef = useRef<TextInput>(null);
+    const confirmationRef = useRef<TextInput>(null);
 
     if (step !== "login" && step !== "pending") {
         return <Redirect href={ONBOARDING_HREF[step]} />;
@@ -50,15 +91,22 @@ export function LoginScreen({ initialMode }: { initialMode?: LoginMode }) {
 
     // signed in and still loading what comes next counts as busy too
     const busy = submitting || step === "pending";
+    const signingUp = mode === "signup";
 
     function changeMode(next: LoginMode) {
         setMode(next);
+        setConfirmation("");
         setError(null);
         setNotice(null);
     }
 
     async function submit() {
         if (busy) return;
+        if (signingUp && (!password || password !== confirmation)) {
+            setError(PASSWORD_MISMATCH);
+            (password ? confirmationRef : passwordRef).current?.focus();
+            return;
+        }
         setSubmitting(true);
         setError(null);
         setNotice(null);
@@ -73,6 +121,8 @@ export function LoginScreen({ initialMode }: { initialMode?: LoginMode }) {
                 );
                 if (needsEmailConfirmation) {
                     setMode("signin");
+                    setPassword("");
+                    setConfirmation("");
                     setNotice(
                         "Check your email for a confirmation link, then sign in.",
                     );
@@ -119,23 +169,46 @@ export function LoginScreen({ initialMode }: { initialMode?: LoginMode }) {
                             onSubmitEditing={() => passwordRef.current?.focus()}
                             editable={!busy}
                         />
-                        <GlassInput
+                        <PasswordInput
+                            key={mode}
                             ref={passwordRef}
-                            icon="lock-closed-outline"
                             placeholder="Password"
-                            secureTextEntry
                             autoComplete={
-                                mode === "signup" ? "new-password" : "password"
+                                signingUp ? "new-password" : "password"
                             }
                             textContentType={
-                                mode === "signup" ? "newPassword" : "password"
+                                signingUp ? "newPassword" : "password"
                             }
                             value={password}
-                            onChangeText={setPassword}
-                            returnKeyType="go"
-                            onSubmitEditing={() => void submit()}
+                            onChangeText={(value) => {
+                                setPassword(value);
+                                if (error === PASSWORD_MISMATCH) setError(null);
+                            }}
+                            returnKeyType={signingUp ? "next" : "go"}
+                            submitBehavior={signingUp ? "submit" : undefined}
+                            onSubmitEditing={() => {
+                                if (signingUp) confirmationRef.current?.focus();
+                                else void submit();
+                            }}
                             editable={!busy}
                         />
+                        {signingUp ? (
+                            <PasswordInput
+                                ref={confirmationRef}
+                                placeholder="Confirm password"
+                                autoComplete="new-password"
+                                textContentType="newPassword"
+                                value={confirmation}
+                                onChangeText={(value) => {
+                                    setConfirmation(value);
+                                    if (error === PASSWORD_MISMATCH)
+                                        setError(null);
+                                }}
+                                returnKeyType="go"
+                                onSubmitEditing={() => void submit()}
+                                editable={!busy}
+                            />
+                        ) : null}
 
                         {error ? (
                             <Text

@@ -187,9 +187,8 @@ directory. They come from `sheetScreenOptions` (`@/lib/theme`) and `DetailScreen
 (`@/components/ui/detail-screen`), shared with the account sheet. Those two routes are the only
 sheets left; every other detail route is pushed with the bars over it.
 
-Progress is interpolated over `PLAYBACK_PROGRESS_INTERPOLATION_MS` (800ms) so the bar moves
-smoothly between the 750ms native snapshot polls, and scrubbing overrides it with
-`scrubPosition` until release.
+Progress catches up to the latest playback snapshot over 200ms, then follows the playback
+clock between 750ms native polls. Scrubbing overrides it with `scrubPosition` until release.
 
 ## Connects to
 
@@ -238,6 +237,8 @@ smoothly between the 750ms native snapshot polls, and scrubbing overrides it wit
   thing either native player can do; see the queue section of the module README.
 - The queue list is `ReorderableList`, which positions rows off a fixed `QUEUE_ROW_HEIGHT`
   rather than measuring them. Change the row's height and that constant has to move with it.
+- Hold the body of a queue row for its actions. Moving and playing respect the live session
+  permissions. Drag the handle to reorder directly.
 - The three-bar handle on a queue row drags at once and takes the touch from the sheet. On iOS,
   `player-page.tsx` also sets the sheet's `gestureEnabled` to false while a finger is on a
   handle, since UIKit's dismiss gesture can otherwise still win. Android sheets ignore

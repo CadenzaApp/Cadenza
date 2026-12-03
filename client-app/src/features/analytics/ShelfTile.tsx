@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { RemoteArtwork } from "@/components/ui/remote-artwork";
+import { PlaybackRecencyArtwork } from "@/components/custom/playback-recency-badge";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 
@@ -10,13 +11,13 @@ import { formatCount } from "./format";
 
 /** What a tile draws. A ranking row is one. */
 export type ShelfTileRow = {
-    rank: number;
+    rank?: number;
     title: string;
     subtitle?: string;
     artworkUrl?: string;
     /** A person's username, drawn as their initials in place of art. */
     initialsOf?: string;
-    plays: number;
+    plays?: number;
     onPress: (() => void) | null;
 };
 
@@ -30,6 +31,7 @@ export function ShelfTile({
     round = false,
     art,
     showTitle = true,
+    recencyLabel,
 }: {
     row: ShelfTileRow;
     width: number;
@@ -38,11 +40,17 @@ export function ShelfTile({
     art?: ReactNode;
     /** Off when `art` already says what the tile is. */
     showTitle?: boolean;
+    recencyLabel?: string;
 }) {
-    const plays = `${formatCount(row.plays)} plays`;
+    const plays =
+        row.plays === undefined ? null : `${formatCount(row.plays)} plays`;
     const content = (
         <View className="gap-2">
-            <View>
+            <PlaybackRecencyArtwork
+                label={recencyLabel}
+                corners="xl"
+                style={{ width, height: width }}
+            >
                 {row.initialsOf ? (
                     <Initials username={row.initialsOf} size={width} />
                 ) : art ? (
@@ -62,12 +70,14 @@ export function ShelfTile({
                         style={{ width, height: width }}
                     />
                 )}
-                <View className="absolute left-1.5 top-1.5 h-6 min-w-6 items-center justify-center rounded-full bg-black/60 px-1.5">
-                    <Text className="text-xs font-bold text-white">
-                        {row.rank}
-                    </Text>
-                </View>
-            </View>
+                {row.rank !== undefined && (
+                    <View className="absolute left-1.5 top-1.5 h-6 min-w-6 items-center justify-center rounded-full bg-black/60 px-1.5">
+                        <Text className="text-xs font-bold text-white">
+                            {row.rank}
+                        </Text>
+                    </View>
+                )}
+            </PlaybackRecencyArtwork>
             <View className={cn(round && "items-center")}>
                 {showTitle ? (
                     <Text className="text-sm font-medium" numberOfLines={1}>
@@ -82,7 +92,11 @@ export function ShelfTile({
                         {row.subtitle}
                     </Text>
                 ) : null}
-                <Text className="text-muted-foreground text-xs">{plays}</Text>
+                {plays && (
+                    <Text className="text-muted-foreground text-xs">
+                        {plays}
+                    </Text>
+                )}
             </View>
         </View>
     );
@@ -92,7 +106,16 @@ export function ShelfTile({
         <Pressable
             onPress={row.onPress}
             accessibilityRole="button"
-            accessibilityLabel={`${row.rank}. ${row.title}, ${plays}`}
+            accessibilityLabel={[
+                row.rank === undefined
+                    ? row.title
+                    : `${row.rank}. ${row.title}`,
+                row.subtitle,
+                recencyLabel,
+                plays,
+            ]
+                .filter(Boolean)
+                .join(", ")}
             className="active:opacity-75"
         >
             {content}

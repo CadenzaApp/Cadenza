@@ -7,12 +7,17 @@ import { useScreenOverlayInsets } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
 
-import { PlaylistsShelf, QueriesShelf, TagsShelf } from "./search-shelves";
+import {
+    PlaylistsShelf,
+    QueriesShelf,
+    RecentAlbumsShelf,
+    RecentArtistsShelf,
+    TagsShelf,
+    useSearchSourceRecency,
+} from "./search-shelves";
 
 /**
- * Extra room under the last shelf, past the usual list inset. Without it the
- * Playlists page dots sat behind the tab bar (and the player over it) even
- * when scrolled to the end.
+ * Extra room under the last shelf so its labels clear the tab bar and player.
  */
 const LANDING_BOTTOM_EXTRA = 80;
 
@@ -27,6 +32,7 @@ export function SearchLanding() {
     const router = useRouter();
     const scroll = useScreenScroll();
     const { listBottomInset } = useScreenOverlayInsets();
+    const recency = useSearchSourceRecency();
     const openAll = (kind: LibraryCategory) => () =>
         router.push(`/search/library/${kind}` as Href);
 
@@ -43,8 +49,22 @@ export function SearchLanding() {
             >
                 <View className="gap-8 pt-4">
                     <TagsShelf onOpenAll={openAll("tag")} />
-                    <QueriesShelf onOpenAll={openAll("query")} />
-                    <PlaylistsShelf onOpenAll={openAll("playlist")} />
+                    <RecentArtistsShelf
+                        onOpenAll={openAll("artist")}
+                        recency={recency}
+                    />
+                    <QueriesShelf
+                        onOpenAll={openAll("query")}
+                        recency={recency}
+                    />
+                    <PlaylistsShelf
+                        onOpenAll={openAll("playlist")}
+                        recency={recency}
+                    />
+                    <RecentAlbumsShelf
+                        onOpenAll={openAll("album")}
+                        recency={recency}
+                    />
                 </View>
             </Animated.ScrollView>
         </ScreenScrollMarker>

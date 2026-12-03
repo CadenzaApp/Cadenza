@@ -28,10 +28,21 @@ import { useToast } from "@/components/custom/toast";
  * screen holds no playback state of its own.
  */
 export default function AddToPlaylistScreen() {
-    const { songId, title } = useLocalSearchParams<{
-        songId: string;
+    const {
+        songId,
+        songIds: songIdsParam,
+        title,
+    } = useLocalSearchParams<{
+        songId?: string;
+        songIds?: string;
         title?: string;
     }>();
+    const songIds = [
+        ...new Set(
+            songIdsParam?.split(",").filter(Boolean) ??
+                (songId ? [songId] : []),
+        ),
+    ];
     const router = useRouter();
     const { colors } = useTheme();
     const {
@@ -50,7 +61,8 @@ export default function AddToPlaylistScreen() {
         (p) => p.can.edit_songs,
     );
     // only catalog songs can be shared; a library id means nothing to others
-    const shareable = Boolean(songId) && !songId.startsWith("i.");
+    const shareable =
+        songIds.length > 0 && songIds.every((id) => !id.startsWith("i."));
     const [newPlaylistName, setNewPlaylistName] = useState("");
     const [isCreating, setIsCreating] = useState(false);
     const [pendingPlaylistId, setPendingPlaylistId] = useState<string | null>(
@@ -58,13 +70,14 @@ export default function AddToPlaylistScreen() {
     );
 
     async function addToExisting(playlist: MusicItem) {
-        if (!songId || pendingPlaylistId) return;
+        if (!songIds.length || pendingPlaylistId || isCreating) return;
 
         setPendingPlaylistId(playlist.id);
         try {
-            await addSongsToPlaylist(playlist.libraryId ?? playlist.id, [
-                songId,
-            ]);
+            await addSongsToPlaylist(
+                playlist.libraryId ?? playlist.id,
+                songIds,
+            );
             router.back();
         } catch (error) {
             logHandledError("Failed to add the song to a playlist", error);
@@ -76,12 +89,12 @@ export default function AddToPlaylistScreen() {
     }
 
     async function addToShared(playlistId: number) {
-        if (!songId || pendingPlaylistId) return;
+        if (!shareable || pendingPlaylistId || isCreating) return;
         setPendingPlaylistId(`shared:${playlistId}`);
         try {
             await addToSharedPlaylist({
                 playlist_id: playlistId,
-                song_ids: [songId],
+                song_ids: songIds,
             });
             router.back();
         } catch (error) {
@@ -98,11 +111,11 @@ export default function AddToPlaylistScreen() {
 
     async function createAndAdd() {
         const name = newPlaylistName.trim();
-        if (!name || !songId || isCreating) return;
+        if (!name || !songIds.length || isCreating || pendingPlaylistId) return;
 
         setIsCreating(true);
         try {
-            await createPlaylist(name, [songId]);
+            await createPlaylist(name, songIds);
             router.back();
         } catch (error) {
             logHandledError("Failed to create the playlist", error);
@@ -156,8 +169,7 @@ export default function AddToPlaylistScreen() {
                             </ScrollView>
                         ) : (
                             <Text className="px-6 text-sm text-muted-foreground">
-                                This song is only in your library, so it
-                                can&apos;t go in a shared playlist.
+                                Shared playlists require catalog songs.
                             </Text>
                         )}
                     </View>
@@ -176,7 +188,7 @@ export default function AddToPlaylistScreen() {
                     />
                     <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Create playlist and add this song"
+                        accessibilityLabel="Create playlist and add selected songs"
                         accessibilityState={{
                             busy: isCreating,
                             disabled: !newPlaylistName.trim(),

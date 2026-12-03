@@ -55,7 +55,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     tag_color_swatches: null,
     background_swatches: null,
     hide_explicit: false,
-    show_suggested_tags: true,
+    show_suggested_tags: false,
     auto_update_queries: false,
 };
 

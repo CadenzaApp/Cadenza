@@ -2,6 +2,7 @@ import { useIsFocused } from "expo-router/react-navigation";
 
 import { useAPIData } from "../api-actions";
 import type { Tag } from "@/lib/types";
+import type { PlaySourceKind } from "@/lib/play-source";
 
 /** A flat bag of counts. Keys come from the backend's metric registry. */
 export type AnalyticsStats = Record<string, number>;
@@ -115,6 +116,37 @@ function useAnalyticsData<Output>(
         ...options,
         paused: !useIsFocused(),
     });
+}
+
+export type SourcePlayback = {
+    kind: Exclude<PlaySourceKind, "live_session"> | "album" | "artist";
+    id: string;
+    played_at: string;
+    name?: string | null;
+    sample_song_id?: string;
+};
+
+/** Latest counted play per query or playlist source, shared by Search and Library. */
+export function useSourcePlayback() {
+    // Only the visible tab subscribes to this key, so an invalidation can
+    // never pick the hidden tab's paused revalidator.
+    return useAPIData<SourcePlayback[]>(
+        "/analytics/source-playback",
+        {},
+        {
+            enabled: useIsFocused(),
+            save: true,
+        },
+    );
+}
+
+/** Distinct recently played song ids, newest counted play first. */
+export function useRecentSongPlays() {
+    return useAnalyticsData<{ song_id: string; played_at: string }[]>(
+        "/analytics/recent-song-plays",
+        {},
+        { save: true },
+    );
 }
 
 /**

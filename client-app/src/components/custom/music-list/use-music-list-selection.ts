@@ -20,6 +20,7 @@ export function useMusicListSelection(
     const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
         () => new Set(),
     );
+    const [active, setActive] = useState(false);
     const spanBase = useRef<ReadonlySet<string>>(new Set());
     const clearHapticRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(
@@ -54,7 +55,7 @@ export function useMusicListSelection(
             .sort((left, right) => left.index - right.index)
             .map(({ track }) => track);
     }, [displayedTrackIndex, hasSelection, selectedIds]);
-    const isSelecting = enabled && selectedIds.size > 0;
+    const isSelecting = enabled && active;
 
     const onSelectionChange = config?.onSelectionChange;
     useEffect(() => {
@@ -65,6 +66,7 @@ export function useMusicListSelection(
         // Selection is scoped to the currently displayed result set.
         if (!hasSelection && enabled) return;
         // eslint-disable-next-line react-hooks/set-state-in-effect
+        if (!enabled) setActive(false);
         setSelectedIds((currentIds) =>
             reduceMusicListSelection(
                 currentIds,
@@ -82,6 +84,7 @@ export function useMusicListSelection(
         (track: MusicItem) => {
             if (!enabled) return;
             triggerSelectionHaptic();
+            setActive(true);
             setSelectedIds((currentIds) =>
                 reduceMusicListSelection(currentIds, {
                     type: "select",
@@ -111,6 +114,7 @@ export function useMusicListSelection(
         triggerSelectionHaptic();
         const secondTap = setTimeout(triggerSelectionHaptic, 150);
         clearHapticRef.current = secondTap;
+        setActive(false);
         setSelectedIds((currentIds) =>
             reduceMusicListSelection(currentIds, { type: "clear" }),
         );
@@ -120,6 +124,7 @@ export function useMusicListSelection(
         (tracks: readonly MusicItem[], first: boolean) => {
             if (!enabled || tracks.length === 0) return;
             triggerSelectionHaptic();
+            setActive(true);
             setSelectedIds((current) => {
                 if (first) spanBase.current = new Set(current);
                 return previewDragSelection(

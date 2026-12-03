@@ -47,6 +47,8 @@ synced" is per device and account.
 Hide explicit content applies in `MusicList`, `CollectionList`, `/queries/results`, and every
 queue. A song the user taps to start still plays.
 
+Tag suggestions are off by default. A saved preference takes precedence.
+
 `sessionExpired` means an Apple Music read failed authentication twice. It does not prove the
 token expired. The card shows "Needs attention" and a Reconnect pill.
 

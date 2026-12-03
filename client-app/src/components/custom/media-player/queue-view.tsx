@@ -1,9 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { RepeatMode, ShuffleMode, type MusicItem } from "@apple-musickit";
 import { Pressable, StyleSheet, View, type ColorValue } from "react-native";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import { ModalPopup } from "@/components/custom/modal-popup";
+import { MusicListActionButton } from "@/components/custom/music-list/music-list-action-button";
 import { ReorderableList } from "@/components/custom/reorderable-list";
+import { SongTagSelectorPopup } from "@/components/custom/tag-selector/song-popup";
 import {
     GlassSurface,
     shouldShowGlassOutline,
@@ -39,6 +42,7 @@ type MediaPlayerQueueProps = {
      * role below queue editor: no dragging, no remove, no handles.
      */
     editable?: boolean;
+    canPlayUpcoming?: boolean;
     /** Shown at the end of the Continue Playing heading, like `37/500`. */
     queueCount?: string;
     /** Positions address the upcoming list, not the whole queue. */
@@ -74,6 +78,7 @@ export function MediaPlayerQueue({
     onToggleShuffle,
     onCycleRepeat,
     editable = true,
+    canPlayUpcoming = true,
     queueCount,
     onPlayUpcoming,
     onRemoveUpcoming,
@@ -82,6 +87,18 @@ export function MediaPlayerQueue({
 }: MediaPlayerQueueProps) {
     const shuffleOn = shuffleMode !== ShuffleMode.Off;
     const repeatOn = repeatMode !== RepeatMode.Off;
+    const [menu, setMenu] = useState<{
+        track: MusicItem;
+        index: number;
+    } | null>(null);
+    const [tagTrack, setTagTrack] = useState<MusicItem | null>(null);
+    const currentMenu =
+        menu && upcoming[menu.index] === menu.track ? menu : null;
+
+    function runQueueAction(action: () => void) {
+        setMenu(null);
+        action();
+    }
 
     return (
         <View className="flex-1">
@@ -135,6 +152,7 @@ export function MediaPlayerQueue({
                 onReorder={onMoveUpcoming}
                 onHandleTouchChange={onHandleTouchChange}
                 reorderable={editable}
+                dragOnLongPress={false}
                 empty={
                     <Text className="py-8 text-center text-muted-foreground">
                         Nothing else is queued.
@@ -145,13 +163,90 @@ export function MediaPlayerQueue({
                         track={item}
                         textColor={textColor}
                         dragHandle={dragHandle}
-                        onPress={() => onPlayUpcoming(index)}
+                        onPress={
+                            canPlayUpcoming
+                                ? () => onPlayUpcoming(index)
+                                : undefined
+                        }
+                        onLongPress={() => setMenu({ track: item, index })}
                         onRemove={
                             editable ? () => onRemoveUpcoming(index) : undefined
                         }
                     />
                 )}
             />
+            {currentMenu ? (
+                <ModalPopup
+                    visible
+                    title={currentMenu.track.title}
+                    onClose={() => setMenu(null)}
+                >
+                    {editable && currentMenu.index > 0 ? (
+                        <MusicListActionButton
+                            target={null}
+                            action={{
+                                id: "move-to-top",
+                                label: "Move to top",
+                                icon: "arrow-up",
+                                onPress: () =>
+                                    runQueueAction(() =>
+                                        onMoveUpcoming(currentMenu.index, 0),
+                                    ),
+                            }}
+                        />
+                    ) : null}
+                    {editable && currentMenu.index < upcoming.length - 1 ? (
+                        <MusicListActionButton
+                            target={null}
+                            action={{
+                                id: "move-to-bottom",
+                                label: "Move to bottom",
+                                icon: "arrow-down",
+                                onPress: () =>
+                                    runQueueAction(() =>
+                                        onMoveUpcoming(
+                                            currentMenu.index,
+                                            upcoming.length - 1,
+                                        ),
+                                    ),
+                            }}
+                        />
+                    ) : null}
+                    {canPlayUpcoming ? (
+                        <MusicListActionButton
+                            target={null}
+                            action={{
+                                id: "play-now",
+                                label: "Play now",
+                                icon: "play-outline",
+                                onPress: () =>
+                                    runQueueAction(() =>
+                                        onPlayUpcoming(currentMenu.index),
+                                    ),
+                            }}
+                        />
+                    ) : null}
+                    <MusicListActionButton
+                        target={null}
+                        action={{
+                            id: "modify-tags",
+                            label: "Modify tags",
+                            icon: "pricetags-outline",
+                            onPress: () =>
+                                runQueueAction(() =>
+                                    setTagTrack(currentMenu.track),
+                                ),
+                        }}
+                    />
+                </ModalPopup>
+            ) : null}
+            {tagTrack ? (
+                <SongTagSelectorPopup
+                    visible
+                    track={tagTrack}
+                    onClose={() => setTagTrack(null)}
+                />
+            ) : null}
         </View>
     );
 }
@@ -259,11 +354,13 @@ function QueueRow({
     dragHandle,
     onPress,
     onRemove,
+    onLongPress,
 }: {
     track: MusicItem;
     textColor: ColorValue;
     dragHandle: (handle: ReactNode) => ReactNode;
-    onPress: () => void;
+    onPress?: () => void;
+    onLongPress: () => void;
     /** Leave out for a row that cannot be removed or dragged. */
     onRemove?: () => void;
 }) {
@@ -271,8 +368,17 @@ function QueueRow({
         <View className="flex-1 flex-row items-center gap-3 pr-1">
             <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Play ${track.title}`}
+                accessibilityLabel={
+                    onPress ? `Play ${track.title}` : track.title
+                }
+                accessibilityActions={[
+                    { name: "longpress", label: "Queue options" },
+                ]}
+                onAccessibilityAction={({ nativeEvent }) => {
+                    if (nativeEvent.actionName === "longpress") onLongPress();
+                }}
                 onPress={onPress}
+                onLongPress={onLongPress}
                 className="h-full flex-1 flex-row items-center gap-3 active:opacity-60"
             >
                 <RemoteArtwork
@@ -314,9 +420,7 @@ function QueueRow({
                         <Ionicons name="close" size={20} color={textColor} />
                     </Pressable>
                     {/* The handle drags straight away and wins over the sheet's
-                        drag to dismiss. A long press anywhere else on the row
-                        drags too. The target is the row's full height, wider
-                        than the glyph. */}
+                        drag to dismiss. The row body opens options on hold. */}
                     {dragHandle(
                         <View
                             accessibilityLabel={`Reorder ${track.title}`}

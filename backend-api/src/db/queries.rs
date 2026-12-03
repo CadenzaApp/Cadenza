@@ -822,7 +822,7 @@ pub fn query_reads_tags(query: &Query, tag_ids: &HashSet<i64>) -> bool {
     reads(&query.root, tag_ids)
 }
 
-fn collect_tag_ids(node: &QueryNode, out: &mut HashSet<i64>) {
+pub(crate) fn collect_tag_ids(node: &QueryNode, out: &mut HashSet<i64>) {
     match node {
         QueryNode::And(children) | QueryNode::Or(children) => {
             for child in children {

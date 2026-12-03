@@ -9,3 +9,12 @@ export function formatReleaseMonthYear(timestamp: number | undefined) {
         timeZone: "UTC",
     });
 }
+export function albumArtistAndYear(artist?: string, timestamp?: number) {
+    const year =
+        timestamp === undefined ? NaN : new Date(timestamp).getUTCFullYear();
+    return (
+        [artist, Number.isFinite(year) ? year : undefined]
+            .filter(Boolean)
+            .join(" · ") || undefined
+    );
+}

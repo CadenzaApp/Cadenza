@@ -29,8 +29,8 @@ type Props = {
 };
 
 /**
- * The Apple Music / Library switch above the results. Glass paints the track
- * and selection, and the selection slides between the two halves.
+ * The Apple Music / Library switch above the results. A filled selection
+ * slides between the two halves of the glass track.
  */
 export function SearchScopeToggle({ scope, onChange }: Props) {
     const [width, setWidth] = useState(0);
@@ -67,6 +67,7 @@ export function SearchScopeToggle({ scope, onChange }: Props) {
 
                 <Animated.View
                     pointerEvents="none"
+                    className="bg-secondary/80"
                     style={[
                         {
                             position: "absolute",
@@ -74,19 +75,11 @@ export function SearchScopeToggle({ scope, onChange }: Props) {
                             left: PILL_INSET,
                             width: Math.max(0, halfWidth - PILL_INSET * 2),
                             height: PILL_HEIGHT,
+                            borderRadius: PILL_HEIGHT / 2,
                         },
                         pillStyle,
                     ]}
-                >
-                    <GlassSurface
-                        style={{
-                            flex: 1,
-                            borderRadius: PILL_HEIGHT / 2,
-                            borderCurve: "continuous",
-                            overflow: "hidden",
-                        }}
-                    />
-                </Animated.View>
+                />
 
                 <View className="flex-1 flex-row">
                     {OPTIONS.map((option) => (

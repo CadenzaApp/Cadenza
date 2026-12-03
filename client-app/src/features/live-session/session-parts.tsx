@@ -89,10 +89,12 @@ export function EntryRow({
 
 export function OptionRow({
     label,
+    icon,
     destructive = false,
     onPress,
 }: {
     label: string;
+    icon?: ReactNode;
     destructive?: boolean;
     onPress: () => void;
 }) {
@@ -100,8 +102,9 @@ export function OptionRow({
         <Pressable
             accessibilityRole="button"
             onPress={onPress}
-            className="rounded-lg px-3 py-3 active:opacity-60"
+            className="flex-row items-center gap-3 rounded-lg px-3 py-3 active:opacity-60"
         >
+            {icon}
             <Text
                 className={
                     destructive

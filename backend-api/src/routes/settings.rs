@@ -35,7 +35,7 @@ use sea_orm::DatabaseConnection;
 ///   "tag_color_swatches": null,
 ///   "background_swatches": null,
 ///   "hide_explicit": false,
-///   "show_suggested_tags": true
+///   "show_suggested_tags": false
 /// }
 /// ```
 async fn get_settings_handler(
@@ -65,7 +65,7 @@ async fn get_settings_handler(
 ///   "tag_color_swatches": null,
 ///   "background_swatches": null,
 ///   "hide_explicit": true,
-///   "show_suggested_tags": true
+///   "show_suggested_tags": false
 /// }
 /// ```
 async fn patch_settings_handler(

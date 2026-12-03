@@ -23,7 +23,7 @@ export type QuerySettings = {
 };
 
 export const DEFAULT_QUERY_SETTINGS: QuerySettings = {
-    libraryOrTagged: false,
+    libraryOrTagged: true,
     includeSuggested: false,
     showVennDiagrams: true,
     showUndoRedo: true,

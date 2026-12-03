@@ -659,6 +659,8 @@ handles it through its existing failed-attempt cleanup. This does not
 bound every database phase of an enrichment attempt. Cross-instance claim
 ownership is outside the single-instance deployment scope.
 
+Catalog-backed tag generation includes the song's Apple Music genres and release date when available.
+
 Duration tag values are validated as nonnegative integer milliseconds, at most JavaScript's safe integer limit, and canonicalized as decimal strings.
 
 ## Platform administration

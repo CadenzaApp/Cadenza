@@ -3,7 +3,8 @@ use crate::{
     auth::SupabaseClaims,
     db::saved_queries::{
         NewSavedQuery, SavedQueryPatch, count_songs, create_saved_query, delete_saved_query,
-        get_saved_query, list_saved_queries, profile_queries, update_saved_query,
+        filter_available_queries, get_saved_query, list_saved_queries, profile_queries,
+        update_saved_query,
     },
     err::CadenzaError,
     routes::json::{
@@ -18,7 +19,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query as QueryParams, State},
     routing::{get, post},
 };
 use axum_jwt_auth::Claims;
@@ -27,6 +28,12 @@ use serde_json::Value;
 
 /// The longest name a saved query can have, in characters.
 const MAX_NAME_CHARS: usize = 100;
+
+#[derive(serde::Deserialize)]
+struct SavedQueryListParams {
+    #[serde(default)]
+    available_only: bool,
+}
 
 /// Returns every query the signed-in user saved, favorites first, then newest first.
 ///
@@ -51,8 +58,14 @@ const MAX_NAME_CHARS: usize = 100;
 async fn list_handler(
     State(db): State<DatabaseConnection>,
     Claims { claims, .. }: Claims<SupabaseClaims>,
+    QueryParams(params): QueryParams<SavedQueryListParams>,
 ) -> Result<Json<Vec<SavedQuery>>, CadenzaError> {
     let saved = list_saved_queries(&db, claims.user_id).await?;
+    let saved = if params.available_only {
+        filter_available_queries(&db, claims.user_id, saved).await?
+    } else {
+        saved
+    };
     let ids: Vec<i64> = saved.iter().map(|model| model.saved_query_id).collect();
     let counts = count_songs(&db, &ids).await?;
     Ok(Json(

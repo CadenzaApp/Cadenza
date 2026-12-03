@@ -44,6 +44,8 @@ type ReorderableListProps<T> = {
     onReorder: (fromIndex: number, toIndex: number) => void;
     /** False turns dragging off, for a list the user may only look at. */
     reorderable?: boolean;
+    /** False reserves a press on the row body for the caller. Handles still drag. */
+    dragOnLongPress?: boolean;
     header?: ReactNode;
     footer?: ReactNode;
     empty?: ReactNode;
@@ -87,6 +89,7 @@ export function ReorderableList<T>({
     itemHeight,
     onReorder,
     reorderable = true,
+    dragOnLongPress = true,
     header,
     footer,
     empty,
@@ -206,6 +209,7 @@ export function ReorderableList<T>({
                                 index={index}
                                 rowCount={rowCount}
                                 reorderable={reorderable}
+                                dragOnLongPress={dragOnLongPress}
                                 itemHeight={itemHeight}
                                 activeIndex={activeIndex}
                                 targetIndex={targetIndex}
@@ -240,6 +244,7 @@ function ReorderableRow<T>({
     index,
     rowCount,
     reorderable,
+    dragOnLongPress,
     itemHeight,
     activeIndex,
     targetIndex,
@@ -263,6 +268,7 @@ function ReorderableRow<T>({
     index: number;
     rowCount: number;
     reorderable: boolean;
+    dragOnLongPress: boolean;
     itemHeight: number;
     activeIndex: SharedValue<number>;
     targetIndex: SharedValue<number>;
@@ -361,7 +367,7 @@ function ReorderableRow<T>({
     // A long press anywhere on the row. Up or down movement before it lands
     // is a scroll, so the row lets go and the list scrolls.
     const pressGesture = usePanGesture({
-        enabled: reorderable,
+        enabled: reorderable && dragOnLongPress,
         activateAfterLongPress: 220,
         failOffsetX: [-20, 20],
         failOffsetY: [-12, 12],

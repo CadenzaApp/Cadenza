@@ -75,8 +75,6 @@ const SONG_ID_PAGE_SIZE = MUSIC_LIST_PAGE_SIZE * 2;
 const ALL_LIBRARY_PAGE_SIZE = 100;
 /** The artist sections are rails, not paged lists, so one page is the whole thing. */
 const ARTIST_SEARCH_LIMIT = 12;
-/** Even number so the recently added grid never ends on a half row. */
-const RECENTLY_ADDED_PAGE_SIZE = 24;
 
 /**
  * The ids a read can ask for right now. The catalog answers to Cadenza's own
@@ -134,12 +132,6 @@ type LibraryPageKey = readonly [
 ];
 type CollectionPageKey = readonly [
     "MusicKit.getLibraryAlbums" | "MusicKit.getUserPlaylists",
-    number,
-    number,
-    number,
-];
-type RecentlyAddedPageKey = readonly [
-    "MusicKit.getRecentlyAdded",
     number,
     number,
     number,
@@ -575,10 +567,11 @@ function usePagedLibraryResult<
         Boolean(x.data?.length) &&
         x.size > (x.data?.length ?? 0);
 
-    async function loadNextPage() {
+    const setSize = x.setSize;
+    const loadNextPage = useCallback(async () => {
         if (!hasNextPage || isLoadingNextPage) return;
-        await x.setSize((size) => size + 1);
-    }
+        await setSize((size) => size + 1);
+    }, [hasNextPage, isLoadingNextPage, setSize]);
 
     return {
         items,
@@ -1458,37 +1451,6 @@ export function useUserPlaylists(enabled = true) {
 }
 
 /**
- * Returns the user's recently added library items, newest first. Mixed kinds:
- * albums, playlists, and songs added on their own, the way Apple Music groups
- * them, so a whole album added at once is one item and not twelve.
- */
-export function useRecentlyAdded(enabled = true) {
-    const { isConnected, isInitializing, sessionRevision } = useAppleMusic();
-    const page = usePagedLibraryResult(
-        (offset) =>
-            enabled && isConnected
-                ? ([
-                      "MusicKit.getRecentlyAdded",
-                      sessionRevision,
-                      RECENTLY_ADDED_PAGE_SIZE,
-                      offset,
-                  ] as const)
-                : null,
-        ([, , limit, offset]: RecentlyAddedPageKey) =>
-            MusicKit.getRecentlyAdded({ limit, offset }),
-    );
-
-    return {
-        recentlyAdded: page.items,
-        recentlyAddedLoading: page.isLoading || isInitializing,
-        recentlyAddedLoadingNextPage: page.isLoadingNextPage,
-        loadNextRecentlyAddedPage: page.loadNextPage,
-        hasNextRecentlyAddedPage: page.hasNextPage,
-        recentlyAddedErr: page.error,
-    };
-}
-
-/**
  * Returns the paginated songs inside one library album or playlist. Callers
  * pass the kind rather than picking a hook, so a screen that renders either
  * does not have to branch.
@@ -1649,15 +1611,9 @@ export function useCollectionSongsOrFallback(
  */
 export function useSongFavoriteStatus(songId?: string) {
     const { isConnected, isInitializing, sessionRevision } = useAppleMusic();
-    const { recordEvent } = useListeningEvents();
+    const writeFavorite = useSongFavoriteWriter(sessionRevision);
     const key =
-        isConnected && songId
-            ? ([
-                  "MusicKit.getSongFavoriteStatus",
-                  sessionRevision,
-                  songId,
-              ] as const)
-            : null;
+        isConnected && songId ? songFavoriteKey(sessionRevision, songId) : null;
     const x = useSWR<SongFavoriteStatus>(key, () =>
         read(() => MusicKit.getSongFavoriteStatus(songId!)),
     );
@@ -1667,16 +1623,65 @@ export function useSongFavoriteStatus(songId?: string) {
     ): Promise<SongFavoriteStatus> {
         if (!songId) throw new Error("A song ID is required.");
 
-        const update = MusicKit.setSongFavoriteStatus(songId, isFavorite);
-        const nextStatus = await x.mutate(update, {
-            optimisticData: { isFavorite },
-            rollbackOnError: true,
-            populateCache: true,
-            revalidate: false,
-        });
+        return writeFavorite(songId, isFavorite);
+    }
+
+    return {
+        favoriteStatus: x.data,
+        favoriteStatusLoading: x.isLoading || isInitializing,
+        favoriteStatusErr: x.error,
+        setSongFavoriteStatus,
+    };
+}
+
+const FAVORITE_BATCH_KEY = "MusicKit.songFavoriteStatuses";
+const runFavoriteRequest = limitConcurrency(4);
+type SelectedFavorite = { id: string; isFavorite: boolean };
+const pendingFavoriteReads = new Map<
+    string,
+    Promise<SongFavoriteStatus | undefined>
+>();
+const favoriteReadTimes = new Map<string, number>();
+const FAVORITE_READ_TTL_MS = 30_000;
+
+function songFavoriteKey(sessionRevision: number, songId: string) {
+    return ["MusicKit.getSongFavoriteStatus", sessionRevision, songId] as const;
+}
+
+function useSongFavoriteWriter(sessionRevision: number) {
+    const { recordEvent } = useListeningEvents();
+    const { mutate } = useSWRConfig();
+
+    return async (songId: string, isFavorite: boolean) => {
+        const key = songFavoriteKey(sessionRevision, songId);
+        const nextStatus = await mutate(
+            key,
+            MusicKit.setSongFavoriteStatus(songId, isFavorite),
+            {
+                optimisticData: { isFavorite },
+                rollbackOnError: true,
+                populateCache: true,
+                revalidate: false,
+            },
+        );
         if (!nextStatus) {
             throw new Error("Apple Music did not return a favorite status.");
         }
+        await mutate<SelectedFavorite[]>(
+            (key) =>
+                Array.isArray(key) &&
+                key[0] === FAVORITE_BATCH_KEY &&
+                key[1] === sessionRevision &&
+                Array.isArray(key[2]) &&
+                key[2].includes(songId),
+            (current) =>
+                current?.map((song) =>
+                    song.id === songId
+                        ? { ...song, isFavorite: nextStatus.isFavorite }
+                        : song,
+                ),
+            { revalidate: false },
+        );
         try {
             await recordEvent(
                 nextStatus.isFavorite ? "song_favorited" : "song_unfavorited",
@@ -1687,13 +1692,88 @@ export function useSongFavoriteStatus(songId?: string) {
             logHandledError("Recording a favorite change failed", error);
         }
         return nextStatus;
+    };
+}
+
+/** Favorite status for a selection. Failed lookups never imply unfavorited. */
+export function useSelectedSongFavorites(
+    songIds: readonly string[],
+    enabled: boolean,
+) {
+    const { isConnected, sessionRevision } = useAppleMusic();
+    const { cache, mutate } = useSWRConfig();
+    const writeFavorite = useSongFavoriteWriter(sessionRevision);
+
+    async function readFavorite(id: string) {
+        const key = songFavoriteKey(sessionRevision, id);
+        const serialized = unstable_serialize(key);
+        const cached = cache.get(serialized)?.data as
+            | SongFavoriteStatus
+            | undefined;
+        if (
+            cached &&
+            Date.now() - (favoriteReadTimes.get(serialized) ?? 0) <
+                FAVORITE_READ_TTL_MS
+        )
+            return cached;
+        const pending = pendingFavoriteReads.get(serialized);
+        if (pending) return pending;
+        const request = mutate<SongFavoriteStatus>(
+            key,
+            () =>
+                runFavoriteRequest(() =>
+                    read(() => MusicKit.getSongFavoriteStatus(id)),
+                ),
+            { revalidate: false },
+        );
+        pendingFavoriteReads.set(serialized, request);
+        try {
+            const status = await request;
+            if (status) favoriteReadTimes.set(serialized, Date.now());
+            // A write may have superseded the read while it was in flight.
+            return (
+                (cache.get(serialized)?.data as
+                    | SongFavoriteStatus
+                    | undefined) ?? status
+            );
+        } finally {
+            pendingFavoriteReads.delete(serialized);
+        }
     }
 
+    const x = useSWR(
+        enabled && isConnected && songIds.length
+            ? ([FAVORITE_BATCH_KEY, sessionRevision, songIds] as const)
+            : null,
+        async ([, , ids]) => {
+            const statuses = await Promise.allSettled(ids.map(readFavorite));
+            return ids.flatMap((id, index) => {
+                const status = statuses[index];
+                return status?.status === "fulfilled" && status.value
+                    ? [{ id, isFavorite: status.value.isFavorite }]
+                    : [];
+            });
+        },
+    );
+    const favorites =
+        x.data?.filter((song) => song.isFavorite).map((song) => song.id) ?? [];
+    const nonFavorites =
+        x.data?.filter((song) => !song.isFavorite).map((song) => song.id) ?? [];
+
+    async function setSelectedFavorites(isFavorite: boolean) {
+        const ids = isFavorite ? nonFavorites : favorites;
+        const results = await Promise.allSettled(
+            ids.map((id) =>
+                runFavoriteRequest(() => writeFavorite(id, isFavorite)),
+            ),
+        );
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) throw failure.reason;
+    }
     return {
-        favoriteStatus: x.data,
-        favoriteStatusLoading: x.isLoading || isInitializing,
-        favoriteStatusErr: x.error,
-        setSongFavoriteStatus,
+        canFavorite: nonFavorites.length > 0,
+        canUnfavorite: favorites.length > 0,
+        setSelectedFavorites,
     };
 }
 

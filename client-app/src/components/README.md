@@ -35,7 +35,7 @@ through an alpha mask, so it works over any background. It bleeds past a `px-5` 
 `paged-carousel.tsx` exports `PagedCarousel`, whole screen-wide pages that swipe one at a time and
 also turn on their own (6 seconds by default, back to the first after the last), with page dots
 under them. Turning on its own stops while the screen is unfocused, while a finger is on it, while
-`paused` is set, and when Reduce Motion or a screen reader is on. The Search shelves use it.
+`paused` is set, and when Reduce Motion or a screen reader is on.
 `paged-carousel-pages.ts` holds the page math, tested.
 
 `swipe-to-delete.tsx` exports `SwipeToDelete`, Apple's swipe left to delete: the row slides over
@@ -84,7 +84,9 @@ the radius onto its fill. Its optional
 `tintColor` reaches native liquid glass and gets a translucent approximation on fallbacks.
 Glass does not stack: a `GlassSurface` under another one, or under a `GlassLayer`, paints a flat
 fill instead. A container whose glass is a sibling under its content (like `AnalyticsCard`) wraps
-that content in `GlassLayer`.
+that content in `GlassLayer`. Glass popups and confirmations use the same treatment so
+their foreground inputs and actions use a flat fill. The regenerate dialog over the
+invite popup uses a solid card.
 
 `glass-button.tsx` and `glass-confirm-dialog.tsx` provide regular and destructive glass actions.
 `glass-pill.tsx` is a small rounded glass button with an optional icon, spinner, and chevron.
@@ -282,7 +284,10 @@ list footer always reserves two current row heights after the existing player or
 clearance, so the final song can scroll fully above the compact player. The
 floating selection toolbar and its overflow popup are liquid glass. The toolbar uses the same
 screen-aware bottom anchor as the sort bubble, so native tab and player insets are not counted
-twice. Row artwork, metadata, tag rails, and tag pills are memoized away from selection-only
+twice. Tag actions keep the selection, and the toolbar stays open at zero selected songs until
+closed or swiped away. Every selection offers Add to playlist and the favorite actions that
+apply to its songs. Request all sends selected catalog songs to a live session when the
+member can suggest. Row artwork, metadata, tag rails, and tag pills are memoized away from selection-only
 updates. The entrance transition also uses a weighted row-plus-tag cost and snaps directly into
 selection mode for tag-heavy lists, avoiding simultaneous animation of many masked rails.
 Initial loading placeholders are capped to one screenful. A server result count must never become
@@ -377,7 +382,7 @@ they used to arrive mid-animation and stutter it.
 reports its content size through `onContentSizeChange`, which is how the artist screen sizes a
 backdrop to its own content rather than to the screen. It owns its
 own `FlashList`, so anything above the first row or below the last has to go inside it rather than
-beside it. The search tab's Artists section is the header's current user; `RecentlyAddedGrid`
+beside it. The search tab's Artists section is the header's current user; `RecentlyListenedGrid`
 takes a `header` for the same reason. The artist screen uses both at once: the artist image as
 the header, the albums rail as the footer. The footer sits below the pagination skeleton, so a
 paging list keeps loading into it.

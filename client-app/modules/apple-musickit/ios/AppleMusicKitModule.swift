@@ -304,6 +304,9 @@ public class AppleMusicKitModule: Module {
         if album.contentRating == .explicit {
             result["isExplicit"] = true
         }
+        if let date = album.releaseDate {
+            result["releaseDate"] = date.timeIntervalSince1970 * 1000
+        }
         return result
     }
 
@@ -420,13 +423,16 @@ public class AppleMusicKitModule: Module {
             }
         }
 
-        if let releaseDate = attributes["releaseDate"] as? String,
+        let relationships = item["relationships"] as? [String: Any]
+        let catalog = relationships?["catalog"] as? [String: Any]
+        let catalogItems = catalog?["data"] as? [[String: Any]]
+        let catalogAttributes = catalogItems?.first?["attributes"] as? [String: Any]
+        if let releaseDate = (attributes["releaseDate"] ?? catalogAttributes?["releaseDate"]) as? String,
            let date = Self.releaseDateFormatter.date(from: releaseDate)
         {
             result["releaseDate"] = date.timeIntervalSince1970 * 1000
         }
 
-        let relationships = item["relationships"] as? [String: Any]
         let albums = relationships?["albums"] as? [String: Any]
         let albumData = albums?["data"] as? [[String: Any]]
         if let albumID = albumData?.first?["id"] as? String {
@@ -1360,7 +1366,7 @@ public class AppleMusicKitModule: Module {
         AsyncFunction("getLibraryAlbums") {
             (options: PageOptions) async throws -> [String: Any] in
             let response = try await self.makeAPIRequest(
-                path: "/v1/me/library/albums?\(self.pageQuery(options))")
+                path: "/v1/me/library/albums?include=catalog&\(self.pageQuery(options))")
             return self.collectionResult(response)
         }
 
@@ -1373,9 +1379,10 @@ public class AppleMusicKitModule: Module {
                     name: "ERR_INVALID_KIND", reason: "Unknown collection kind: \(kind)")
             }
             let encodedTerm = self.queryValue(term)
+            let include = kind == "album" ? "&include[library-albums]=catalog" : ""
             let response = try await self.makeAPIRequest(
                 path: "/v1/me/library/search?term=\(encodedTerm)&types=\(type)"
-                    + "&\(self.pageQuery(options))")
+                    + include + "&\(self.pageQuery(options))")
             let results = response["results"] as? [String: Any] ?? [:]
             let collections = results[type] as? [String: Any] ?? [:]
             return self.collectionResult(collections)

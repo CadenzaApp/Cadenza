@@ -29,6 +29,7 @@ import { matchCountLabel } from "./QueryUtils";
 import { useToast } from "@/components/custom/toast";
 
 type Props = {
+    title?: string;
     /**
      * The tracks loaded so far, in order. More arrive through `pagination`, or
      * as `sections` open.
@@ -71,6 +72,7 @@ type Props = {
 
 /** The query menu's writes. Each rejects with the backend's error. */
 export type QueryResultsActions = {
+    rename: (name: string) => Promise<void>;
     /** Null until the query is saved. */
     saved: { favorite: boolean; shared: boolean } | null;
     /** Saves the query under a name, favorited or not. */
@@ -89,6 +91,7 @@ export type QueryResultsActions = {
 };
 
 export default function QueryResults({
+    title,
     songs,
     artworkUrls,
     tint,
@@ -111,6 +114,7 @@ export default function QueryResults({
     const { showToast } = useToast();
     const [menuOpen, setMenuOpen] = useState(false);
     const [saveOpen, setSaveOpen] = useState(false);
+    const [renaming, setRenaming] = useState(false);
     // favorite on an unsaved query saves it first, favorited
     const [saveAsFavorite, setSaveAsFavorite] = useState(false);
     const [favoriteBusy, setFavoriteBusy] = useState(false);
@@ -175,6 +179,7 @@ export default function QueryResults({
         ],
     );
     function openSaveDialog(favorite: boolean) {
+        setRenaming(false);
         setSaveAsFavorite(favorite);
         setSaveOpen(true);
     }
@@ -235,7 +240,8 @@ export default function QueryResults({
         setSaving(true);
         setSaveError(null);
         try {
-            await actions.save(name, saveAsFavorite);
+            if (renaming) await actions.rename(name);
+            else await actions.save(name, saveAsFavorite);
             closeSaveDialog();
         } catch (saveErr) {
             setSaveError(saveQueryErrorMessage(saveErr));
@@ -247,7 +253,7 @@ export default function QueryResults({
     return (
         <View className="flex-1">
             <TrackCollectionView
-                title="Matching Songs"
+                title={title || "Matching Songs"}
                 tracks={songs}
                 isLoading={isLoading}
                 error={error}
@@ -316,6 +322,15 @@ export default function QueryResults({
                         actions.saved ? () => void toggleShared() : undefined
                     }
                     onSave={() => openSaveDialog(false)}
+                    onRename={
+                        actions.saved
+                            ? () => {
+                                  setRenaming(true);
+                                  setSaveName(title ?? "");
+                                  setSaveOpen(true);
+                              }
+                            : undefined
+                    }
                     onRerun={() => void rerun()}
                     onOpenInBuilder={
                         actions.saved
@@ -329,7 +344,7 @@ export default function QueryResults({
             <ModalPopup
                 visible={saveOpen}
                 onClose={closeSaveDialog}
-                title="Save Query"
+                title={renaming ? "Rename Query" : "Save Query"}
                 contentStyle={{
                     width: saveDialogWidth,
                     minWidth: saveDialogWidth,
@@ -338,9 +353,11 @@ export default function QueryResults({
                 }}
             >
                 <Text className="text-sm text-muted-foreground">
-                    {saveAsFavorite
-                        ? "Give this query a name to save it as a favorite."
-                        : "Give this query a name."}
+                    {renaming
+                        ? "Enter a new name for this query."
+                        : saveAsFavorite
+                          ? "Give this query a name to save it as a favorite."
+                          : "Give this query a name."}
                 </Text>
                 <View className="gap-1.5">
                     <Label>Query name</Label>

@@ -1711,7 +1711,23 @@ pub async fn update_session(
         .map(|name| check_name(name, "session"))
         .transpose()?;
     let txn = db.begin().await?;
-    lock_for(&txn, session_id, user_id, SessionAction::Manage).await?;
+    let (session, _) = lock_for(&txn, session_id, user_id, SessionAction::Manage).await?;
+    if let Some(role) = patch
+        .default_role
+        .as_ref()
+        .filter(|role| **role != session.default_role)
+    {
+        txn.execute_raw(stmt(
+            "UPDATE live_session_members SET role = $3::session_role
+             WHERE session_id = $1 AND user_id <> $2 AND NOT banned",
+            vec![
+                session_id.into(),
+                session.host_id.into(),
+                role.clone().into(),
+            ],
+        ))
+        .await?;
+    }
     txn.execute_raw(stmt(
         "UPDATE live_sessions SET
              name = COALESCE($2, name),

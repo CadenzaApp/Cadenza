@@ -1,8 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { decodeQuerySource, encodeQuerySource } from "./play-source.ts";
+import {
+    decodeQuerySource,
+    encodeQuerySource,
+    formatPlaybackAgo,
+    querySourceKey,
+} from "./play-source.ts";
 import type { QueryJSON } from "./query-json.ts";
+
+test("playback recency starts at a minute and uses larger units", () => {
+    const now = Date.parse("2026-12-03T00:00:00Z");
+    assert.equal(formatPlaybackAgo(now - 10_000, now), "1 min ago");
+    assert.equal(formatPlaybackAgo(now - 120_000, now), "2 mins ago");
+    assert.equal(formatPlaybackAgo(now - 3_600_000, now), "1 hour ago");
+    assert.equal(formatPlaybackAgo(now - 14 * 86_400_000, now), "2 weeks ago");
+});
+
+test("saved queries retain their identity and scope across playback", () => {
+    const source = {
+        query: QUERY,
+        suggested: true,
+        libraryOrTagged: true,
+        savedId: 42,
+    };
+    assert.deepEqual(decodeQuerySource(encodeQuerySource(source)), source);
+    assert.notEqual(
+        querySourceKey(source),
+        querySourceKey({ ...source, savedId: 43 }),
+    );
+});
 
 const QUERY: QueryJSON = {
     where: {

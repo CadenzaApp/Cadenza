@@ -749,7 +749,7 @@ class AppleMusicKitModule : Module() {
         }.runOnQueue(apiScope)
         AsyncFunction("getLibraryAlbums") { options: Map<String, Int> ->
             return@AsyncFunction collectionResult(
-                makeApiRequest("/v1/me/library/albums?${pageQuery(options)}")
+                makeApiRequest("/v1/me/library/albums?include=catalog&${pageQuery(options)}")
             )
         }.runOnQueue(apiScope)
         // include=catalog so a library artist arrives already carrying the
@@ -780,8 +780,9 @@ class AppleMusicKitModule : Module() {
                 "playlist" -> "library-playlists"
                 else -> throw Exception("Unknown collection kind: $kind")
             }
+            val include = if (kind == "album") "&include[library-albums]=catalog" else ""
             val response = makeApiRequest(
-                "/v1/me/library/search?term=${encode(term)}&types=$type&${pageQuery(options)}"
+                "/v1/me/library/search?term=${encode(term)}&types=$type$include&${pageQuery(options)}"
             )
             return@AsyncFunction collectionResult(librarySearchPage(response, type))
         }.runOnQueue(apiScope)
@@ -1510,7 +1511,11 @@ class AppleMusicKitModule : Module() {
             result["previewUrl"] = previewUrl
         }
 
-        val releaseDateStr = attributes?.get("releaseDate")?.toString()
+        val relationships = item["relationships"] as? Map<*, *>
+        val catalog = relationships?.get("catalog") as? Map<*, *>
+        val catalogItem = (catalog?.get("data") as? List<*>)?.firstOrNull() as? Map<*, *>
+        val catalogAttributes = catalogItem?.get("attributes") as? Map<*, *>
+        val releaseDateStr = (attributes?.get("releaseDate") ?: catalogAttributes?.get("releaseDate"))?.toString()
         if (releaseDateStr != null) {
             try {
                 val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
@@ -1524,7 +1529,6 @@ class AppleMusicKitModule : Module() {
             }
         }
 
-        val relationships = item["relationships"] as? Map<*, *>
         val albumsData = (relationships?.get("albums") as? Map<*, *>)?.get("data") as? List<*>
         val firstAlbum = albumsData?.firstOrNull() as? Map<*, *>
         val albumId = firstAlbum?.get("id")?.toString()

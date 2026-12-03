@@ -5,6 +5,7 @@ import { FullWindowOverlay as RNFullWindowOverlay } from "react-native-screens";
 
 import { GlassButton } from "@/components/ui/glass-button";
 import {
+    GlassLayer,
     GlassSurface,
     shouldShowGlassOutline,
 } from "@/components/ui/glass-surface";
@@ -84,34 +85,36 @@ export function GlassConfirmDialog({
                                     </Text>
                                 ) : null}
 
-                                <View className="mt-5 gap-3">
-                                    <GlassButton
-                                        variant="destructive"
-                                        disabled={pending}
-                                        onPress={onConfirm}
-                                        className="w-full"
-                                    >
-                                        {pending ? (
-                                            <ActivityIndicator
-                                                size="small"
-                                                color={destructive}
-                                            />
-                                        ) : null}
-                                        <Text>
-                                            {pending
-                                                ? pendingLabel
-                                                : confirmLabel}
-                                        </Text>
-                                    </GlassButton>
-                                    <AlertDialogPrimitive.Cancel asChild>
+                                <GlassLayer>
+                                    <View className="mt-5 gap-3">
                                         <GlassButton
+                                            variant="destructive"
                                             disabled={pending}
+                                            onPress={onConfirm}
                                             className="w-full"
                                         >
-                                            <Text>Cancel</Text>
+                                            {pending ? (
+                                                <ActivityIndicator
+                                                    size="small"
+                                                    color={destructive}
+                                                />
+                                            ) : null}
+                                            <Text>
+                                                {pending
+                                                    ? pendingLabel
+                                                    : confirmLabel}
+                                            </Text>
                                         </GlassButton>
-                                    </AlertDialogPrimitive.Cancel>
-                                </View>
+                                        <AlertDialogPrimitive.Cancel asChild>
+                                            <GlassButton
+                                                disabled={pending}
+                                                className="w-full"
+                                            >
+                                                <Text>Cancel</Text>
+                                            </GlassButton>
+                                        </AlertDialogPrimitive.Cancel>
+                                    </View>
+                                </GlassLayer>
                             </AlertDialogPrimitive.Content>
                         </View>
                     </AlertDialogPrimitive.Overlay>

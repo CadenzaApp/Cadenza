@@ -159,7 +159,7 @@ Every route below requires `Authorization: Bearer <supabase jwt>`.
 | POST | `/live-sessions` | `{name, default_role?, allow_join_without_code?, listen_along?, approve_joins?}` | `{session_id}`. `approve_joins` defaults true. Returns the caller's open session if they have one |
 | GET | `/live-sessions/current` | none | `{session_id}` the caller hosts or is in, or null |
 | GET | `/live-sessions/{id}` | none | The snapshot: settings (`listen_along`, `went_live`, `approve_joins` included), `join_requests` (host only: `{user_id, username, requested_at}`), `my_role`, `can` (what the role allows: `{suggest, edit_queue, control, review, manage}`), `my_listen_mode`, members, `current`, `up_next`, `suggestions`, `playback {entry_id, position_ms, is_playing, as_of, command_seq, shuffle, repeat_mode}`. 404 non member, 410 `SessionEnded` |
-| PATCH / DELETE | `/live-sessions/{id}` | `{name?, default_role?, allow_join_without_code?, listen_along?, approve_joins?}` / none | Change settings (`listen_along: false` makes a listen along session a regular one), or end. Host. Every session write returns `{version, ended}` |
+| PATCH / DELETE | `/live-sessions/{id}` | `{name?, default_role?, allow_join_without_code?, listen_along?, approve_joins?}` / none | Change settings (`listen_along: false` makes a listen along session a regular one), or end. Host. Changing `default_role` also sets the role for all guests. Every session write returns `{version, ended}` |
 | POST | `/live-sessions/{id}/join`, `/leave` | none | Join without a code (needs `allow_join_without_code` and the host's `session_join` audience, or `listen_along` for a listen along session), or leave. Join returns `{version, status}`: `joined`, or `asked` when `approve_joins` is on and the caller was never a member, which files a request and notifies the host (`session_join_request`). Asking again while waiting changes nothing. The host leaving hands it to another member (someone playing along first, then the highest role, then the first to join), or ends it when nobody else is in it |
 | POST | `/live-sessions/listen-along/{user_id}` | none | Join someone from Listening now: the session they are in, or with none, a listen along session made for them from their now playing. Asks first like any join. `{session_id, version, status}`. 403 outside their `listen_along` audience, 404 when nothing plays |
 | POST | `/live-sessions/{id}/join-requests/{user_id}` | `{accept}` | Host. Lets someone who asked in as the default role, or turns them away. Marks the host's notification and tells someone let in (`session_join_accepted`). 404 when they are not waiting |
@@ -535,6 +535,16 @@ api as JSON should have a type here rather than serializing an entity model dire
   The client sets them when a queue starts from a playlist or a query. A query's `source_id` is the
   query itself, JSON encoded with its suggested flag, so the same query ranks as one row and the
   client can run it again. Plays logged before the client wrote a source rank under neither.
+- `GET /analytics/source-playback` takes no parameters. It returns
+  `[{kind, id, played_at, name, sample_song_id}]` for the signed-in user's latest counted play per
+  query, Apple Music playlist, shared playlist, album, or artist, across all time. Search and Library
+  use it for playback recency. The name and song id come from that same play. Albums and artists
+  are limited to the twelve most recent of each.
+- `GET /analytics/recent-song-plays` returns up to 25 distinct songs as
+  `[{song_id, played_at}]`, newest counted play first. Library resolves them in Apple Music
+  and merges aliases.
+- `GET /saved-queries?available_only=true` keeps saved queries whose referenced tags still
+  exist and can be used with the query's saved settings.
 - Payload numbers must be whole and fit in an `i64`. The aggregates cast the stored text straight
   to `bigint` and the log is append only, so one row holding `1.5` would make the summary raise
   for that user with no way to delete it through the api.

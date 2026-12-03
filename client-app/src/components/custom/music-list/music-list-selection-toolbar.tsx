@@ -27,6 +27,13 @@ import { GlassSurface } from "@/components/ui/glass-surface";
 import { Text } from "@/components/ui/text";
 import { usePlaybackCommands } from "@/lib/playback";
 import { classifyError } from "@/lib/app-error";
+import { useSelectedSongFavorites } from "@/lib/musickit-hooks";
+import { useOpenScreen } from "@/lib/open-screen";
+import { uniqueBy } from "@/lib/paged-tracks";
+import { useMusicAccess } from "@/lib/use-music-access";
+import { sessionSongs } from "@/features/live-session/session-commands";
+import { useShownLiveSession } from "@/features/live-session/use-current-session";
+import { useLiveSessionWrites } from "@/lib/routes/live-sessions";
 import type { AppliedTag, Tag, TagMetadata } from "@/lib/types";
 
 import { MusicListActionButton } from "./music-list-action-button";
@@ -102,7 +109,6 @@ export function MusicListSelectionToolbar(
         defaultTagsBySong,
         tagsLoading,
         suggestedTagsLoading,
-        onClear,
     } = props;
     return (
         <>
@@ -128,10 +134,7 @@ export function MusicListSelectionToolbar(
                     }
                     excludedTagIds={tagAction.excludedTagIds}
                     onCancel={() => setTagAction(null)}
-                    onComplete={() => {
-                        setTagAction(null);
-                        onClear();
-                    }}
+                    onComplete={() => setTagAction(null)}
                 />
             ) : null}
         </>
@@ -156,6 +159,23 @@ function MusicListSelectionToolbarContent({
     const [actionError, setActionError] = useState<string | null>(null);
     const { colors } = useTheme();
     const { addToQueue } = usePlaybackCommands();
+    const openScreen = useOpenScreen();
+    const session = useShownLiveSession();
+    const { addSongs } = useLiveSessionWrites(session?.session_id ?? "");
+    const requestSongs = useMemo(
+        () => uniqueBy(sessionSongs(tracks), (song) => song.song_id),
+        [tracks],
+    );
+    const [requestProgress, setRequestProgress] = useState<{
+        sessionId: string;
+        sent: Set<string>;
+    } | null>(null);
+    const songIds = useMemo(
+        () => [...new Set(tracks.map((track) => track.catalogId ?? track.id))],
+        [tracks],
+    );
+    const { canFavorite, canUnfavorite, setSelectedFavorites } =
+        useSelectedSongFavorites(songIds, useMusicAccess().can("favorites"));
     const translateX = useSharedValue(0);
     const swipeStyle = useAnimatedStyle(() => {
         const offset = translateX.get();
@@ -199,7 +219,7 @@ function MusicListSelectionToolbarContent({
             }
         },
     });
-    const actions = useMemo<ResolvedSelectionAction[]>(
+    const configuredActions = useMemo<ResolvedSelectionAction[]>(
         () =>
             (config.actions ?? DEFAULT_ACTIONS).map((definition) => {
                 switch (definition.kind) {
@@ -235,6 +255,75 @@ function MusicListSelectionToolbarContent({
             }),
         [addToQueue, config.actions],
     );
+    const actions: ResolvedSelectionAction[] = [
+        ...configuredActions,
+        {
+            id: "music-list:add-to-playlist",
+            label: "Add to playlist",
+            icon: "add-circle-outline",
+            onPress: () =>
+                openScreen({
+                    pathname: "/add-to-playlist",
+                    params: {
+                        songIds: songIds.join(","),
+                        title:
+                            songIds.length === 1
+                                ? tracks[0]?.title
+                                : `${songIds.length} songs`,
+                    },
+                }),
+        },
+    ];
+    if (canFavorite)
+        actions.push({
+            id: "music-list:favorite",
+            label: "Favorite all",
+            icon: "star-outline",
+            onPress: () => setSelectedFavorites(true),
+        });
+    if (canUnfavorite)
+        actions.push({
+            id: "music-list:unfavorite",
+            label: "Unfavorite all",
+            icon: "star",
+            onPress: () => setSelectedFavorites(false),
+        });
+    if (session?.can.suggest && requestSongs.length > 0) {
+        actions.push({
+            id: "music-list:request-all",
+            label: "Request all",
+            icon: "hand-left-outline",
+            onPress: async () => {
+                const sessionId = session.session_id;
+                const sentIds = new Set(
+                    requestProgress?.sessionId === sessionId
+                        ? requestProgress.sent
+                        : [],
+                );
+                const remaining = requestSongs.filter(
+                    (song) => !sentIds.has(song.song_id),
+                );
+                // The live-session endpoint accepts up to 100 songs per write.
+                try {
+                    for (let i = 0; i < remaining.length; i += 100) {
+                        const batch = remaining.slice(i, i + 100);
+                        await addSongs({ songs: batch });
+                        for (const song of batch) sentIds.add(song.song_id);
+                    }
+                    setRequestProgress(null);
+                } catch (error) {
+                    const sent = requestSongs.filter((song) =>
+                        sentIds.has(song.song_id),
+                    ).length;
+                    if (!sent) throw error;
+                    setRequestProgress({ sessionId, sent: sentIds });
+                    setActionError(
+                        `${sent} of ${requestSongs.length} songs sent. ${classifyError(error).detail} Request all again to send the rest.`,
+                    );
+                }
+            },
+        });
+    }
     const overflowActions = actions.length > 3 ? actions.slice(2) : [];
     const visibleActions =
         overflowActions.length > 0
@@ -249,32 +338,31 @@ function MusicListSelectionToolbarContent({
               ]
             : actions;
 
-    function runAction(action: ResolvedSelectionAction) {
-        if (pendingActionId) return;
+    async function runAction(action: ResolvedSelectionAction) {
+        if (pendingActionId || tracks.length === 0) return;
         setActionError(null);
         setPendingActionId(action.id);
-        void Promise.resolve(action.onPress(tracks))
-            .then(() => {
-                setPendingActionId(null);
-                onClear();
-            })
-            .catch((error) => {
-                setPendingActionId(null);
-                console.error(
-                    `Music list selection action failed: ${action.id}`,
-                    error,
-                );
-                setActionError(classifyError(error).detail);
-            });
+        try {
+            await action.onPress(tracks);
+        } catch (error) {
+            console.error(
+                `Music list selection action failed: ${action.id}`,
+                error,
+            );
+            setActionError(classifyError(error).detail);
+        } finally {
+            setPendingActionId(null);
+        }
     }
 
     function handleAction(action: ResolvedSelectionAction) {
+        if (tracks.length === 0) return;
         if (action.tagAction) {
             setMoreOpen(false);
             onTagAction(action.tagAction);
             return;
         }
-        runAction(action);
+        void runAction(action);
     }
 
     function handleLayout(event: LayoutChangeEvent) {
@@ -327,7 +415,7 @@ function MusicListSelectionToolbarContent({
                             />
                         </Button>
                     </View>
-                    {actions.length ? (
+                    {tracks.length > 0 && actions.length ? (
                         <View className="flex-row items-stretch">
                             {visibleActions.map((action, index) => (
                                 <View
@@ -370,7 +458,7 @@ function MusicListSelectionToolbarContent({
                     ) : null}
 
                     <ModalPopup
-                        visible={moreOpen}
+                        visible={moreOpen && tracks.length > 0}
                         onClose={() => setMoreOpen(false)}
                         title="More actions"
                     >

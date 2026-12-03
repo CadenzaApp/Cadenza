@@ -20,7 +20,7 @@ use crate::{
     routes::json::{
         analytics::{
             AnalyticsHeatmap, AnalyticsSummary, AnalyticsTagShares, AnalyticsTopList,
-            AnalyticsTopTags, AnalyticsTrend,
+            AnalyticsTopTags, AnalyticsTrend, RecentSongPlay, SourcePlayback,
         },
         vec_into,
     },
@@ -501,6 +501,39 @@ async fn get_tag_shares_handler(
     Ok(Json(shares.into()))
 }
 
+/// Latest counted plays by source, across the signed-in user's history.
+///
+/// ```json
+/// [{"kind":"playlist","id":"p.example","played_at":"2026-09-07T20:00:00Z",
+///   "name":"Late Night","sample_song_id":"123456789"}]
+/// ```
+async fn get_source_playback_handler(
+    State(db): State<DatabaseConnection>,
+    Claims { claims, .. }: Claims<SupabaseClaims>,
+) -> Result<Json<Vec<SourcePlayback>>, CadenzaError> {
+    Ok(Json(vec_into(
+        analytics::get_last_source_plays(&db, claims.user_id).await?,
+    )))
+}
+
+/// Latest counted play for up to 25 distinct songs, newest first.
+///
+/// ```json
+/// [{"song_id":"123456789","played_at":"2026-09-07T20:00:00Z"}]
+/// ```
+async fn get_recent_song_plays_handler(
+    State(db): State<DatabaseConnection>,
+    Claims { claims, .. }: Claims<SupabaseClaims>,
+) -> Result<Json<Vec<RecentSongPlay>>, CadenzaError> {
+    Ok(Json(
+        analytics::get_recent_song_plays(&db, claims.user_id)
+            .await?
+            .into_iter()
+            .map(|(song_id, played_at)| RecentSongPlay { song_id, played_at })
+            .collect(),
+    ))
+}
+
 /// How many rows a ranking returns: the caller's `limit`, or 20, bounded so one
 /// request cannot ask for the whole history.
 fn clamp_limit(limit: Option<u64>) -> u64 {
@@ -521,6 +554,8 @@ pub fn get_analytics_router() -> Router<AppState> {
         .route("/top-tags", get(get_top_tags_handler))
         .route("/heatmap", get(get_heatmap_handler))
         .route("/tag-shares", get(get_tag_shares_handler))
+        .route("/source-playback", get(get_source_playback_handler))
+        .route("/recent-song-plays", get(get_recent_song_plays_handler))
         .merge(listening::router())
 }
 

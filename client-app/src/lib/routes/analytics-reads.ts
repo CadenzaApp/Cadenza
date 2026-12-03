@@ -11,3 +11,8 @@ export const ANALYTICS_READS: readonly APIDataEndpoint[] = [
     { path: "/analytics/sessions" },
     { path: "/analytics/session-songs" },
 ];
+
+export const PLAYBACK_RECENCY_READS: readonly APIDataEndpoint[] = [
+    { path: "/analytics/source-playback" },
+    { path: "/analytics/recent-song-plays" },
+];

@@ -614,7 +614,21 @@ export function useLiveSessionWrites(id: string) {
             ),
         updateSession: (body: UpdateBody) =>
             optimistic(
-                (session) => ({ ...session, ...body }),
+                (session) => {
+                    const role = body.default_role;
+                    return {
+                        ...session,
+                        ...body,
+                        members:
+                            role && role !== session.default_role
+                                ? session.members.map((member) =>
+                                      member.is_host
+                                          ? member
+                                          : { ...member, role },
+                                  )
+                                : session.members,
+                    };
+                },
                 () => update.trigger(body),
             ),
         /**
