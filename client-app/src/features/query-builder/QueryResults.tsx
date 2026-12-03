@@ -81,6 +81,11 @@ export type QueryResultsActions = {
     setShared: (shared: boolean) => Promise<void>;
     /** Only called once saved. Replaces its songs with what it matches now. */
     rerun: () => Promise<void>;
+    /**
+     * Only called once saved. Loads the query into the query builder and
+     * switches to it; says itself when it cannot.
+     */
+    openInBuilder: () => Promise<void>;
 };
 
 export default function QueryResults({
@@ -312,6 +317,11 @@ export default function QueryResults({
                     }
                     onSave={() => openSaveDialog(false)}
                     onRerun={() => void rerun()}
+                    onOpenInBuilder={
+                        actions.saved
+                            ? () => void actions.openInBuilder()
+                            : undefined
+                    }
                     onClose={() => setMenuOpen(false)}
                 />
             ) : null}

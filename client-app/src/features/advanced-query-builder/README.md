@@ -85,7 +85,13 @@ The first switch from Simple seeds Advanced with its current query, including va
 metadata predicates, only if no Advanced draft exists. The editors then keep separate drafts,
 including empty drafts, and separate 20-edit undo histories. Switching never converts Advanced
 back into Simple or prompts about drafts. Consecutive value typing coalesces into one undo step.
-Suggested tags already used in Simple are available here while Show suggested tags is on.
+While Show suggested tags is on, the field picker has a Suggested tags section: the ones the drafts
+already use, then up to 25 more searched on the server (`useDefaultTags`) as the picker's search
+changes, looked up only while the picker is open. Picking one puts it in the tree and adds it to the
+drafts' `suggestedTags` in one undo step (`setRootWithSuggestedTag`), so the row can draw it, the
+query builds, and the setting stays locked on. A suggested tag shows the sparkles icon, as its pill
+does in Simple, in the picker and on its row, and its row's accessibility label says "suggested
+tag".
 Header settings apply to both editors and cannot disable suggestions while either draft uses one.
 
 ## Connects to

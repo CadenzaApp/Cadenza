@@ -84,14 +84,8 @@ function SavedQueriesPage({ view }: { view: QueriesView }) {
             ? all.filter((saved) => saved.name.toLowerCase().includes(term))
             : all;
     }, [savedQueries, search.term, view]);
-    const tagNames = useTagNames();
+    const tagNames = useQueryTagNames();
     const [deleting, setDeleting] = useState<SavedQuery | null>(null);
-    const {
-        deleteSavedQuery,
-        deleteSavedQueryLoading,
-        deleteSavedQueryErr,
-        resetDeleteSavedQuery,
-    } = useDeleteSavedQuery();
 
     const playAll = usePlayLists({
         items: shown,
@@ -99,18 +93,6 @@ function SavedQueriesPage({ view }: { view: QueriesView }) {
         songIdOf: songIdOfMatch,
         arrange: ownSongsFirst,
     });
-
-    async function confirmDelete() {
-        if (!deleting) return;
-        try {
-            await deleteSavedQuery({
-                saved_query_id: deleting.saved_query_id,
-            });
-            setDeleting(null);
-        } catch {
-            // the dialog shows deleteSavedQueryErr
-        }
-    }
 
     return (
         <>
@@ -144,35 +126,71 @@ function SavedQueriesPage({ view }: { view: QueriesView }) {
                     }}
                 />
             </View>
-            <GlassConfirmDialog
-                open={deleting !== null}
-                title="Delete Query?"
-                description={
-                    deleting
-                        ? `"${deleting.name}" will be removed from your saved queries. Its songs and tags are not touched.`
-                        : ""
-                }
-                confirmLabel="Delete Query"
-                pendingLabel="Deleting..."
-                pending={deleteSavedQueryLoading}
-                error={
-                    deleteSavedQueryErr
-                        ? "Couldn't delete this query. Please try again."
-                        : null
-                }
-                onOpenChange={(open) => {
-                    if (open) return;
-                    setDeleting(null);
-                    resetDeleteSavedQuery();
-                }}
-                onConfirm={() => void confirmDelete()}
+            <DeleteSavedQueryDialog
+                saved={deleting}
+                onClose={() => setDeleting(null)}
             />
         </>
     );
 }
 
+/**
+ * Asks before deleting `saved`, open while it is set. `onClose` runs on
+ * cancel and after the delete goes through.
+ */
+export function DeleteSavedQueryDialog({
+    saved,
+    onClose,
+}: {
+    saved: SavedQuery | null;
+    onClose: () => void;
+}) {
+    const {
+        deleteSavedQuery,
+        deleteSavedQueryLoading,
+        deleteSavedQueryErr,
+        resetDeleteSavedQuery,
+    } = useDeleteSavedQuery();
+
+    async function confirmDelete() {
+        if (!saved) return;
+        try {
+            await deleteSavedQuery({ saved_query_id: saved.saved_query_id });
+            onClose();
+        } catch {
+            // the dialog shows deleteSavedQueryErr
+        }
+    }
+
+    return (
+        <GlassConfirmDialog
+            open={saved !== null}
+            title="Delete Query?"
+            description={
+                saved
+                    ? `"${saved.name}" will be removed from your saved queries. Its songs and tags are not touched.`
+                    : ""
+            }
+            confirmLabel="Delete Query"
+            pendingLabel="Deleting..."
+            pending={deleteSavedQueryLoading}
+            error={
+                deleteSavedQueryErr
+                    ? "Couldn't delete this query. Please try again."
+                    : null
+            }
+            onOpenChange={(open) => {
+                if (open) return;
+                onClose();
+                resetDeleteSavedQuery();
+            }}
+            onConfirm={() => void confirmDelete()}
+        />
+    );
+}
+
 /** The user's tags and the activity tags, so a query reads as names. */
-function useTagNames() {
+export function useQueryTagNames() {
     const { userTags } = useUserTags();
     const { activityTags } = useActivityTags();
     return useMemo(
@@ -181,7 +199,11 @@ function useTagNames() {
     );
 }
 
-function SavedQueryRow({
+/**
+ * One saved query: its cover, a star when it is a favorite, the query in
+ * words, and a trash button that hands it to `onDelete`.
+ */
+export function SavedQueryRow({
     saved,
     description,
     onDelete,

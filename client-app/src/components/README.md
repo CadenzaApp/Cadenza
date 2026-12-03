@@ -32,6 +32,12 @@ and a backend rejection is a bare `{ error_type }`. The cause still reaches the 
 items whole and a peek of the next, snapping one at a time. An edge with more past it fades out
 through an alpha mask, so it works over any background. It bleeds past a `px-5` column.
 
+`paged-carousel.tsx` exports `PagedCarousel`, whole screen-wide pages that swipe one at a time and
+also turn on their own (6 seconds by default, back to the first after the last), with page dots
+under them. Turning on its own stops while the screen is unfocused, while a finger is on it, while
+`paused` is set, and when Reduce Motion or a screen reader is on. The Search shelves use it.
+`paged-carousel-pages.ts` holds the page math, tested.
+
 `swipe-to-delete.tsx` exports `SwipeToDelete`, Apple's swipe left to delete: the row slides over
 red with a white trash centered in what shows, a long pull deletes on release, a short one rests
 open with the trash to tap. The row paints its own background. Notifications use it.
@@ -393,7 +399,7 @@ scroll view for inset, scroll-to-top, and tab-bar/accessory minimization.
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `song-options-menu.tsx`       | `SongOptionsMenu`. Favorite + Share, then Modify Tags, Add to Playlist, Play Next, Add to Queue, Go to Album, Go to Artist, and Discuss. Discuss opens `/discuss/:songId` for that song and does not change playback. Modify Tags swaps the menu for an inline selector popup. Self-contained from just a `track`; used by list rows and the now-playing sheet. |
 | `collection-options-menu.tsx` | `CollectionOptionsMenu`. Favorite + Share for the album/playlist itself, then Play Next / Add to Queue against its songs. Used by `/collection/[kind]/[id]`.                                                                                                                                                                                                    |
-| `query-options-menu.tsx`      | `QueryOptionsMenu`. Favorite, then Play Next / Add to Queue against the results, then Save query or, once saved, Rerun query.                                                                                                                                                                                                                                   |
+| `query-options-menu.tsx`      | `QueryOptionsMenu`. Favorite, then Play Next / Add to Queue against the results, then Save query or, once saved, Rerun query and Open in query builder.                                                                                                                                                                                                         |
 | `favorite-share-row.tsx`      | `FavoriteShareRow`, the icon row + divider both menus lead with. Generic over the target type.                                                                                                                                                                                                                                                                  |
 
 Both menus render through the liquid-glass default in `ModalPopup`. `SongOptionsMenu` takes an
@@ -468,4 +474,4 @@ Compact duration inputs use a short muted placeholder that fits beside query ope
 passes `preserveColors` for its designed accent/OKLab palette; other screens keep
 the default normalization.
 
-`tag-shelf.tsx` shares the artwork tag tiles between Search and Library Tags, ordered by song count descending. Holding a tile gives a medium haptic and opens the shared tag management popup. Library can filter the shelf by a case-insensitive name substring.
+`tag-shelf.tsx` shares the artwork tag tiles between Search and Library Tags, ordered by song count descending. `useSortedUserTags` and `useTagTiles` let the Search carousel draw the same tiles in pages. Holding a tile gives a medium haptic and opens the shared tag management popup. Library can filter the shelf by a case-insensitive name substring.

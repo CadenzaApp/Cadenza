@@ -13,6 +13,12 @@ navigation. Tags are managed in Library. Queries run over the last synced music 
 - `query-settings.ts`: device-local preferences, held in memory outside the screen and saved to
   the device. `readQuerySettings()` reads them from anywhere, loading the saved ones first.
 - `query-controls.tsx`: settings dialog/tooltips and history buttons.
+- `query-load.ts`: `prepareQueryLoad` (pure, tested) turns a stored query into a `load`: Simple
+  when it fits, Advanced otherwise. The assistant's cards and saved queries both go through it.
+- `use-show-query-builder.ts`: `useShowQueryBuilder`, which closes whatever is open over the
+  builder in the Cadenza stack and any sheet, then switches to the tab.
+- `use-open-saved-query.ts`: `useOpenSavedQueryInBuilder`, the saved query menu's Open in query
+  builder.
 - [../query-builder/README.md](../query-builder/README.md): Simple gestures and wire semantics.
   Advanced's tree and validation live in `../advanced-query-builder`.
 
@@ -59,7 +65,21 @@ passes the query, matching scope, relevant tags, and analytics description while
 That route resolves playable tracks and records query playback. Its "..." menu has Favorite, Play
 next, Add to queue, and Save query, which stores the query, its flags, its cover, and the songs it
 matches now; it then shows under Queries in the Library tab. Opened from there (`saved` param), the
-screen shows the stored songs, and the menu offers Rerun query in place of Save.
+screen shows the stored songs, and the menu offers Rerun query in place of Save, and Open in query
+builder.
+
+## Open in query builder
+
+A saved query's menu loads it into the builder as one `load`, so Undo brings back what was there,
+and switches to the Cadenza tab with no results on top. It opens in Simple when Simple can hold it
+and in Advanced when it cannot (nested groups, say), which holds any query. This only copies the
+query: saving from the builder makes a new saved query and leaves the old one as it was.
+
+The builder's library or tagged and Include suggested tags settings are set to the ones the query
+was saved with, so it matches the same songs, and a toast names any that changed. Include
+suggested tags is never turned off while a draft holds a suggested tag. Suggested tags have no
+lookup by id, so one the query names is found among the 50 most used; a query naming a tag that
+is neither the user's, an activity tag, nor found there does not open, and a toast says so.
 
 Clear sits beside the heading. Undo/Redo share a capsule on iOS and remain separate on Android;
 unavailable actions dim. Simple's floating actions follow the palette. Advanced's sit above

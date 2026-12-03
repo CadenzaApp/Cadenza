@@ -4,6 +4,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useTheme } from "expo-router/react-navigation";
 
 import { Text } from "@/components/ui/text";
+import { useDefaultTags } from "@/lib/routes/tags";
+import type { Tag } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -28,6 +30,10 @@ import {
  * spot without leaving a gap after the word.
  */
 const CONNECTOR_WIDTH = 42;
+/** How many suggested tags the field picker lists for its search. */
+const SUGGESTED_TAG_LIMIT = 25;
+/** What marks a suggested tag, the same as its pill in the simple builder. */
+const SUGGESTED_ICON = "sparkles";
 
 type Props = {
     filter: AdvancedFilterNode;
@@ -64,6 +70,39 @@ function fieldFromKey(key: string): FilterField {
 export function FilterRow({ filter, connector, tags, actions }: Props) {
     const { colors } = useTheme();
     const [picker, setPicker] = useState<"field" | "op" | null>(null);
+    const [suggestedSearch, setSuggestedSearch] = useState("");
+    // suggested tags are only looked up while the field picker is open
+    const lookingUp = tags.includeSuggested && picker === "field";
+    const { defaultTags } = useDefaultTags(
+        suggestedSearch.trim(),
+        lookingUp,
+        SUGGESTED_TAG_LIMIT,
+    );
+    // the ones the drafts already use, then the search's, each once and
+    // never one of the user's own or an activity tag
+    const suggestedOptions = useMemo(() => {
+        if (!tags.includeSuggested) return [];
+        const taken = new Set(
+            [...tags.list, ...tags.activity].map((tag) => tag.id),
+        );
+        const found = new Map<number, Tag>();
+        for (const tag of [
+            ...tags.suggested,
+            ...(lookingUp ? (defaultTags ?? []) : []),
+        ]) {
+            if (!taken.has(tag.id) && !found.has(tag.id)) {
+                found.set(tag.id, tag);
+            }
+        }
+        return [...found.values()];
+    }, [
+        defaultTags,
+        lookingUp,
+        tags.activity,
+        tags.includeSuggested,
+        tags.list,
+        tags.suggested,
+    ]);
 
     const kind = fieldKindOf(filter.field, tags.types);
     const ops = kind ? OPERATORS_BY_FIELD[kind] : [];
@@ -73,11 +112,13 @@ export function FilterRow({ filter, connector, tags, actions }: Props) {
     let fieldLabel = "Select tag";
     let fieldIcon = TYPE_ICONS.basic;
     let fieldIconColor = colors.text;
+    let suggestedField = false;
     if (filter.field?.kind === "tag") {
         const tag = tags.byId.get(filter.field.tagId);
         fieldLabel = tag?.name ?? "Unknown tag";
+        suggestedField = tags.suggestedIds.has(filter.field.tagId);
         if (tag) {
-            fieldIcon = TYPE_ICONS[tag.type];
+            fieldIcon = suggestedField ? SUGGESTED_ICON : TYPE_ICONS[tag.type];
             fieldIconColor = tag.color;
         }
     } else if (filter.field?.kind === "metadata") {
@@ -136,9 +177,35 @@ export function FilterRow({ filter, connector, tags, actions }: Props) {
                     iconColor: tag.color,
                 })),
             },
+            // empty, and so left out, while Include suggested tags is off
+            {
+                title: "Suggested tags",
+                options: suggestedOptions.map((tag) => ({
+                    key: `tag:${tag.id}`,
+                    label: tag.name,
+                    icon: SUGGESTED_ICON,
+                    iconColor: tag.color,
+                })),
+            },
         ],
-        [tags.list, tags.activity],
+        [tags.list, tags.activity, suggestedOptions],
     );
+
+    function closePicker() {
+        setPicker(null);
+        setSuggestedSearch("");
+    }
+
+    function pickField(key: string) {
+        closePicker();
+        const field = fieldFromKey(key);
+        const suggested =
+            field.kind === "tag"
+                ? suggestedOptions.find((tag) => tag.id === field.tagId)
+                : undefined;
+        if (suggested) actions.pickSuggestedTag(filter.id, suggested);
+        else actions.setFilterField(filter.id, field);
+    }
 
     return (
         <View className="flex-row items-center gap-1.5">
@@ -159,7 +226,12 @@ export function FilterRow({ filter, connector, tags, actions }: Props) {
                 <View className="flex-row items-center rounded-md border border-border bg-background">
                     <Pressable
                         onPress={() => setPicker("field")}
-                        accessibilityLabel="Choose what to filter on"
+                        accessibilityLabel={
+                            filter.field
+                                ? `Filter on ${fieldLabel}${suggestedField ? ", suggested tag" : ""}`
+                                : "Choose what to filter on"
+                        }
+                        accessibilityHint="Choose what to filter on"
                         className="h-10 flex-row items-center gap-1.5 px-3 active:bg-accent"
                     >
                         <Ionicons
@@ -230,14 +302,12 @@ export function FilterRow({ filter, connector, tags, actions }: Props) {
                 visible={picker === "field"}
                 title="Filter on"
                 searchable
+                onSearchChange={setSuggestedSearch}
                 sections={fieldSections}
                 selectedKey={fieldKey(filter.field)}
                 emptyText="No matching fields"
-                onSelect={(key) => {
-                    setPicker(null);
-                    actions.setFilterField(filter.id, fieldFromKey(key));
-                }}
-                onClose={() => setPicker(null)}
+                onSelect={pickField}
+                onClose={closePicker}
             />
 
             <OptionPicker

@@ -5,6 +5,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCollectionArtworkTint } from "@/components/custom/use-collection-artwork-tint";
+import { useOpenSavedQueryInBuilder } from "@/features/cadenza/use-open-saved-query";
 import QueryResults, {
     type QueryResultsActions,
 } from "@/features/query-builder/QueryResults";
@@ -47,7 +48,7 @@ export default function QueryResultsScreen() {
         query?: string;
         /** "1" when the builder had Include suggested tags on. */
         suggested?: string;
-        /** "1" when Show songs only in library or tagged was on. */
+        /** "1" when Show your songs only was on. */
         library?: string;
         relevantTags?: string;
         /** The query as one readable line, or a saved query's name. */
@@ -223,6 +224,7 @@ export default function QueryResultsScreen() {
     const artworkUrls = storedArtwork?.length
         ? storedArtwork
         : computedCover.artworkUrls;
+    const openInBuilder = useOpenSavedQueryInBuilder(savedQuery);
     const actions = useQueryActions({
         savedId,
         favorite: savedQuery?.favorite ?? false,
@@ -234,6 +236,7 @@ export default function QueryResultsScreen() {
         coverSettled: coverSongs.length > 0 && !view.loading,
         storedArtwork,
         onSaved: setSavedHereId,
+        openInBuilder,
     });
 
     return (
@@ -323,6 +326,7 @@ function useQueryActions({
     coverSettled,
     storedArtwork,
     onSaved,
+    openInBuilder,
 }: {
     savedId: number | null;
     favorite: boolean;
@@ -335,6 +339,8 @@ function useQueryActions({
     /** Null until the saved query has loaded. */
     storedArtwork: readonly string[] | null;
     onSaved: (savedId: number) => void;
+    /** Opens the saved query in the query builder. */
+    openInBuilder: () => Promise<void>;
 }): QueryResultsActions {
     const { saveQuery } = useSaveQuery();
     const { updateSavedQuery } = useUpdateSavedQuery();
@@ -401,6 +407,7 @@ function useQueryActions({
             // the new songs bring a new cover once they show
             setCoverStale(true);
         },
+        openInBuilder,
     };
 }
 

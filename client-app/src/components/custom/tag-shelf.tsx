@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ManageTagPopup } from "@/components/custom/tag-selector/manage-tag-popup";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -44,20 +44,10 @@ export function TagShelf({
     showHeading?: boolean;
     filterText?: string;
 }) {
-    const [managedTag, setManagedTag] = useState<Tag | null>(null);
-    const openScreen = useOpenScreen();
-    const { userTags, userTagsMeta, userTagsLoading } = useUserTags();
+    const { tags, isLoading } = useSortedUserTags(filterText);
+    const { tileFor, popup } = useTagTiles();
 
-    if (userTagsLoading || !userTags || userTags.length === 0) return null;
-
-    const term = filterText.toLowerCase();
-    const sortedTags = userTags
-        .filter((tag) => tag.name.toLowerCase().includes(term))
-        .sort(
-            (a, b) =>
-                (userTagsMeta?.[b.id]?.count ?? 0) -
-                (userTagsMeta?.[a.id]?.count ?? 0),
-        );
+    if (isLoading || !tags) return null;
 
     return (
         <View className="pt-4">
@@ -66,41 +56,79 @@ export function TagShelf({
             ) : null}
 
             <View className="flex-row flex-wrap justify-between gap-y-3 px-5">
-                {sortedTags.map((tag) => {
-                    const meta = userTagsMeta?.[tag.id];
-                    return (
-                        <TagTile
-                            key={tag.id}
-                            tag={tag}
-                            count={meta?.count ?? 0}
-                            covers={meta?.cover_urls ?? EMPTY_COVERS}
-                            onPress={() => openScreen(`/tag/${tag.id}`)}
-                            onLongPress={() => {
-                                void Haptics.impactAsync(
-                                    Haptics.ImpactFeedbackStyle.Medium,
-                                );
-                                setManagedTag(tag);
-                            }}
-                        />
-                    );
-                })}
+                {tags.map(tileFor)}
             </View>
-            {managedTag ? (
-                <ManageTagPopup
-                    key={managedTag.id}
-                    tag={managedTag}
-                    onClose={() => setManagedTag(null)}
-                    onUpdated={setManagedTag}
-                    onDeleted={() => setManagedTag(null)}
-                />
-            ) : null}
-            {sortedTags.length === 0 && term ? (
+            {popup}
+            {tags.length === 0 && filterText ? (
                 <Text className="px-5 text-muted-foreground">
                     No matching tags.
                 </Text>
             ) : null}
         </View>
     );
+}
+
+/**
+ * The user's tags whose name holds `filterText`, most songs first. `tags` is
+ * undefined until the first read lands, and also when there are none at all,
+ * so a caller can draw nothing either way.
+ */
+export function useSortedUserTags(filterText = "") {
+    const { userTags, userTagsMeta, userTagsLoading } = useUserTags();
+    const tags = useMemo(() => {
+        if (!userTags || userTags.length === 0) return undefined;
+        const term = filterText.toLowerCase();
+        return userTags
+            .filter((tag) => tag.name.toLowerCase().includes(term))
+            .sort(
+                (a, b) =>
+                    (userTagsMeta?.[b.id]?.count ?? 0) -
+                    (userTagsMeta?.[a.id]?.count ?? 0),
+            );
+    }, [filterText, userTags, userTagsMeta]);
+    return { tags, isLoading: userTagsLoading };
+}
+
+/**
+ * Draws tag tiles that open their tag, and hold to rename, recolor, or delete
+ * it. `popup` is that editor, to render once beside the tiles; `managing` is
+ * true while it is open.
+ */
+export function useTagTiles() {
+    const [managedTag, setManagedTag] = useState<Tag | null>(null);
+    const openScreen = useOpenScreen();
+    const { userTagsMeta } = useUserTags();
+
+    const tileFor = (tag: Tag) => {
+        const meta = userTagsMeta?.[tag.id];
+        return (
+            <TagTile
+                key={tag.id}
+                tag={tag}
+                count={meta?.count ?? 0}
+                covers={meta?.cover_urls ?? EMPTY_COVERS}
+                onPress={() => openScreen(`/tag/${tag.id}`)}
+                onLongPress={() => {
+                    void Haptics.impactAsync(
+                        Haptics.ImpactFeedbackStyle.Medium,
+                    );
+                    setManagedTag(tag);
+                }}
+            />
+        );
+    };
+
+    const popup = managedTag ? (
+        <ManageTagPopup
+            key={managedTag.id}
+            tag={managedTag}
+            onClose={() => setManagedTag(null)}
+            onUpdated={setManagedTag}
+            onDeleted={() => setManagedTag(null)}
+        />
+    ) : null;
+
+    return { tileFor, popup, managing: managedTag !== null };
 }
 
 function TagTile({

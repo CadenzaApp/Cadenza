@@ -34,7 +34,16 @@ export type BuilderTags = {
     list: Tag[];
     /** The activity tags, offered in a section of their own. */
     activity: Tag[];
-    /** Both of the above, by id. */
+    /** Include suggested tags is on, so the picker offers them. */
+    includeSuggested: boolean;
+    /**
+     * The suggested tags the drafts already use, while `includeSuggested`.
+     * The picker searches for more.
+     */
+    suggested: Tag[];
+    /** The ids in `suggested`, to mark their rows. */
+    suggestedIds: ReadonlySet<number>;
+    /** All of the above, by id. */
     byId: ReadonlyMap<number, Tag>;
     types: ReadonlyMap<number, TagType>;
 };
@@ -46,6 +55,8 @@ export type BuilderActions = {
     remove: (nodeId: string) => void;
     setConjunction: (groupId: string, conjunction: GroupConjunction) => void;
     setFilterField: (filterId: string, field: FilterField) => void;
+    /** Sets a filter's field to a suggested tag and remembers the tag. */
+    pickSuggestedTag: (filterId: string, tag: Tag) => void;
     setFilterOp: (filterId: string, op: FilterOp) => void;
     updateFilter: (
         filterId: string,

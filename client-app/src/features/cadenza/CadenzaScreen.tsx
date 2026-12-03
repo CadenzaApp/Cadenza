@@ -95,6 +95,7 @@ export function CadenzaScreen() {
         navigate,
         setConditions,
         setAdvancedRoot,
+        setAdvancedRootWithSuggestedTag,
     } = useQueryWorkspace();
     const [headingHeight, setHeadingHeight] = useState(0);
     const {
@@ -486,14 +487,15 @@ export function CadenzaScreen() {
                         <AdvancedQueryBuilder
                             resultsAction={resultsAction}
                             historyAction={historyAction}
-                            tags={
-                                includeSuggested
-                                    ? queryTags
-                                    : (userTags ?? EMPTY_TAGS)
-                            }
+                            tags={userTags ?? EMPTY_TAGS}
                             activityTags={activityTags ?? EMPTY_TAGS}
+                            includeSuggested={includeSuggested}
+                            suggestedTags={suggestedTags}
                             root={advancedRoot}
                             setRoot={setAdvancedRoot}
+                            setRootWithSuggestedTag={
+                                setAdvancedRootWithSuggestedTag
+                            }
                             message={
                                 advancedBuild.ok ? null : advancedBuild.error
                             }

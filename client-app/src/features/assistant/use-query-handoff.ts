@@ -1,9 +1,3 @@
-import { useNavigationContainerRef, useRouter } from "expo-router";
-import {
-    CommonActions,
-    type NavigationState,
-    type PartialState,
-} from "expo-router/react-navigation";
 import { useCallback } from "react";
 
 import { requestQueryResults } from "@/features/cadenza/pending-results";
@@ -12,6 +6,7 @@ import {
     dispatchWorkspace,
     getWorkspaceHistory,
 } from "@/features/cadenza/query-workspace-store";
+import { useShowQueryBuilder } from "@/features/cadenza/use-show-query-builder";
 import { useAccount } from "@/lib/account";
 import { describeQuery, positiveQueryTagNames } from "@/lib/query-json";
 import { useActivityTags, useUserTags } from "@/lib/routes/tags";
@@ -21,30 +16,6 @@ import { prepareHandoff } from "./query-handoff";
 import type { AssistantCardQuery } from "./types";
 
 const NO_TAGS: never[] = [];
-
-type AnyState = NavigationState | PartialState<NavigationState>;
-
-/**
- * The Cadenza tab's stack, when it has been opened, found anywhere in the
- * navigation tree: the assistant sheet is the focused route while this runs,
- * so the tabs are not on the focused path.
- */
-function cadenzaStack(state: AnyState | undefined): NavigationState | null {
-    if (!state) return null;
-    if (state.routeNames?.includes("(cadenza)")) {
-        const stack = state.routes.find(
-            (route) => route.name === "(cadenza)",
-        )?.state;
-        return stack && stack.stale === false
-            ? (stack as NavigationState)
-            : null;
-    }
-    for (const route of state.routes) {
-        const found = cadenzaStack(route.state);
-        if (found) return found;
-    }
-    return null;
-}
 
 /**
  * Opens a `run_query` card's query the way the Cadenza tab would have made
@@ -63,8 +34,7 @@ function cadenzaStack(state: AnyState | undefined): NavigationState | null {
  * card's songs as a plain list instead.
  */
 export function useQueryHandoff() {
-    const router = useRouter();
-    const container = useNavigationContainerRef();
+    const showQueryBuilder = useShowQueryBuilder();
     const { account } = useAccount();
     const accountId = account?.id ?? null;
     const { userTags } = useUserTags();
@@ -98,24 +68,9 @@ export function useQueryHandoff() {
 
             // anything open over the builder goes, so the builder is what
             // shows and opens the results, and Back from them lands on it
-            const stack = container.isReady()
-                ? cadenzaStack(container.getRootState())
-                : null;
-            if (stack && stack.routes.length > 1) {
-                container.dispatch({
-                    ...CommonActions.reset({
-                        ...stack,
-                        routes: stack.routes.slice(0, 1),
-                        index: 0,
-                    }),
-                    target: stack.key,
-                });
-            }
-            // the same way `open_screen` switches tabs
-            if (router.canDismiss()) router.dismiss();
-            router.navigate("/cadenza");
+            showQueryBuilder();
             return true;
         },
-        [accountId, activity, container, own, router],
+        [accountId, activity, own, showQueryBuilder],
     );
 }
