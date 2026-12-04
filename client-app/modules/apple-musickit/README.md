@@ -130,9 +130,13 @@ a reason (for example, no Apple Music app installed) instead of rejecting.
 A REST failure reaches JS as `ERR_APPLE_MUSIC_API: Apple Music API error (<status>): <body>`, and
 JS reads the status out of the parentheses. A MusicKit framework request (`MusicCatalogSearchRequest`,
 `MusicCatalogResourceRequest`) throws its own `MusicDataRequest.Error`, which reaches JS as an opaque
-"MusicDataRequest.Error error 1" with no status. `getSongInfo` and `catalogSearch` run theirs through
-`musicKitResponse`, which rethrows a 429 in the REST shape so JS pauses reads for it the same way.
-Any other MusicKit error is rethrown unchanged.
+"MusicDataRequest.Error error 1" with no status. Catalog requests run through `musicKitResponse`, which
+rethrows it in the REST shape with Apple's status and detail, so JS pauses on a 429 the same way.
+
+Apple removes songs (unofficial covers often go), and a song in one storefront may not be in
+another. A lookup by ids skips those rather than failing: REST `?ids=` reads treat a 404 as none
+found, and on iOS a MusicKit catalog request that 404s asks REST which ids are left and retries with
+just those (`catalogSongs`). Queries and queues then show the rest.
 
 Android catalog and library reads share one OkHttp client and run on their own
 IO pool. Expo's default async queue is a single thread, and closing the
