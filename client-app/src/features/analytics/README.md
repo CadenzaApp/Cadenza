@@ -30,8 +30,9 @@ share one (`distinctColors`), and only then repeats. The nebula is fixed to the 
 page scrolls over it.
 
 The overview's rail floats with no background, so the nebula shows through it. The detail pages pin
-it, since their period bar sits fixed above the list. Every page pads the bottom by
-`contentBottomInset`, which clears the tab bar and player itself.
+it, since their period bar sits fixed above the list. The overview and the scroll detail pages pad
+the bottom by `useMeasuredContentBottomInset`, which clears the tab bar and player itself. It
+measures where the screen ends, since on Android the screen can run on under the tab bar.
 
 ## Files
 

@@ -438,6 +438,22 @@ export function useScreenOverlayInsets() {
 }
 
 /**
+ * How far a view's bottom edge sits above the window's, measured on layout,
+ * while `measuring`. Put `ref` and `onLayout` on the view.
+ */
+function useGapToWindowBottom(measuring: boolean) {
+    const frame = useSafeAreaFrame();
+    const ref = useRef<View>(null);
+    const [gap, setGap] = useState<number | null>(null);
+    const onLayout = useCallback(() => {
+        ref.current?.measureInWindow((_x, y, _width, height) => {
+            setGap(frame.y + frame.height - (y + height));
+        });
+    }, [frame.height, frame.y]);
+    return { ref, onLayout, gap: measuring ? gap : null };
+}
+
+/**
  * `floatingActionBottom` for an absolute control, checked against where its
  * container really ends. Android usually ends a tab's screen at the tab bar,
  * which the inset assumes, but a screen pushed inside a tab's stack, like
@@ -451,22 +467,14 @@ export function useScreenOverlayInsets() {
  */
 export function useMeasuredFloatingActionBottom() {
     const insets = useScreenOverlayInsets();
-    const frame = useSafeAreaFrame();
-    const ref = useRef<View>(null);
-    const [reachesBottom, setReachesBottom] = useState(false);
     const measuring = Platform.OS === "android" && insets.bottomBarsVisible;
-    const onLayout = useCallback(() => {
-        ref.current?.measureInWindow((_x, y, _width, height) => {
-            const gap = frame.y + frame.height - (y + height);
-            setReachesBottom(gap < NATIVE_TAB_BAR_HEIGHT / 2);
-        });
-    }, [frame.height, frame.y]);
+    const { ref, onLayout, gap } = useGapToWindowBottom(measuring);
+    const reachesBottom = gap !== null && gap < NATIVE_TAB_BAR_HEIGHT / 2;
 
     return {
-        bottom:
-            measuring && reachesBottom
-                ? insets.playerBottomInset + OVERLAY_GAP
-                : insets.floatingActionBottom,
+        bottom: reachesBottom
+            ? insets.playerBottomInset + OVERLAY_GAP
+            : insets.floatingActionBottom,
         /** Whether to render the measuring view at all. */
         measuring,
         measureRef: ref,
@@ -508,6 +516,34 @@ export function useBottomRowAnchor() {
 
     return {
         bottom: Math.max(PLAYER_ROW_GAP, bottom),
+        measureRef: ref,
+        onMeasureLayout: onLayout,
+    };
+}
+
+/**
+ * `contentBottomInset` for a tab screen's scroller, checked against where the
+ * screen really ends, for the same reason as `useMeasuredFloatingActionBottom`:
+ * on Android a screen that runs on under the tab bar hid its last rows behind
+ * the bar. There the padding covers the tab bar, the system inset, and the
+ * player, less however far above the window's bottom the screen already ends.
+ * iOS, and anywhere the bars are hidden, get `contentBottomInset` as is.
+ *
+ * Put `measureRef` and `onMeasureLayout` on the view the scroller fills.
+ */
+export function useMeasuredContentBottomInset() {
+    const insets = useScreenOverlayInsets();
+    const measuring = Platform.OS === "android" && insets.bottomBarsVisible;
+    const { ref, onLayout, gap } = useGapToWindowBottom(measuring);
+
+    return {
+        contentBottomInset:
+            gap === null
+                ? insets.contentBottomInset
+                : Math.max(
+                      insets.contentBottomInset,
+                      insets.playerBottomInset + OVERLAY_GAP - gap,
+                  ),
         measureRef: ref,
         onMeasureLayout: onLayout,
     };
