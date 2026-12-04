@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+    bottomRowRestingBottom,
     calculateScreenOverlayInsets,
     playerHostIsActive,
     baseRouteUnderSheets,
@@ -308,4 +309,10 @@ test("sheet dismissal resolves the base after the sheet route has already left",
         baseRouteUnderSheets([tabs, player, { name: "appearance" }], 2, sheets),
         "(tabs)",
     );
+});
+
+test("the bottom row rests a gap over the tab bar, and over a player bar", () => {
+    const base = { safeAreaBottom: 34, tabBarHeight: 49 };
+    assert.equal(bottomRowRestingBottom({ ...base, playerHeight: null }), 91);
+    assert.equal(bottomRowRestingBottom({ ...base, playerHeight: 52 }), 151);
 });

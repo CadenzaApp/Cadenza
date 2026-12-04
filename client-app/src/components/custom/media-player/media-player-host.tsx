@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useTheme } from "expo-router/react-navigation";
 import { GlassIconButton } from "@/components/ui/glass-icon-button";
-import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Animated, {
     useAnimatedStyle,
@@ -21,7 +21,7 @@ import {
     PLAYER_SIDE_INSET,
     PLAYER_CONTROL_SIZE,
     PLAYER_ROW_GAP,
-    OVERLAY_GAP,
+    bottomRowRestingBottom,
     SEARCH_DOCK_X,
 } from "@/lib/screen-overlay-geometry";
 
@@ -32,10 +32,12 @@ import { useBottomSelectionOverlay } from "@/lib/bottom-selection-overlay";
 
 import {
     GLASS_TAB_BAR,
-    useAssistantRaised,
+    useAssistantLift,
+    NATIVE_TAB_BAR_HEIGHT,
     useBottomBarsHidden,
     usePlayerHostActive,
     useBottomRowAction,
+    useSetBottomRowRest,
 } from "@/lib/screen-overlay";
 import { AssistantRowButton } from "@/features/assistant/assistant-button";
 
@@ -44,11 +46,6 @@ import { MediaPlayer } from "./media-player";
 /** Where the row action docks while the player is a circle. */
 const CIRCLE_DOCK_X = GLASS_TAB_BAR ? SEARCH_DOCK_X : 0;
 
-const FALLBACK_TAB_BAR_HEIGHT = Platform.select({
-    ios: 49,
-    android: 80,
-    default: 60,
-});
 // Move the complete control beyond the window's right edge.
 const SORT_OFFSCREEN_X = PLAYER_SIDE_INSET + PLAYER_CONTROL_SIZE + 32;
 const SORT_SPRING = BOTTOM_CONTROL_SPRING;
@@ -78,10 +75,11 @@ export function MediaPlayerFallbackOverlay({
                     top: 0,
                     left: PLAYER_SIDE_INSET,
                     right: PLAYER_SIDE_INSET,
-                    bottom:
-                        insets.bottom +
-                        FALLBACK_TAB_BAR_HEIGHT +
-                        PLAYER_ROW_GAP,
+                    bottom: bottomRowRestingBottom({
+                        safeAreaBottom: insets.bottom,
+                        tabBarHeight: NATIVE_TAB_BAR_HEIGHT,
+                        playerHeight: null,
+                    }),
                 }}
             >
                 <MediaPlayerRow
@@ -120,6 +118,28 @@ function MediaPlayerRow({
     const sortScale = useSharedValue(1);
     const sortDockX = useSharedValue(0);
     const nativePanelY = useSharedValue(-(expandedHeight + PLAYER_ROW_GAP));
+    // where the row's controls rest their bottom edge, in window points, for
+    // a screen that puts its own controls on the row (`useBottomRowAnchor`)
+    const setBottomRowRest = useSetBottomRowRest();
+    const publishRest = kind === "tabs" ? setBottomRowRest : null;
+    useAnimatedReaction(
+        () => {
+            const bottom = rowBottom.get();
+            if (bottom == null) return null;
+            return Math.round(
+                bottom +
+                    auxiliaryControlY(
+                        nativePanelY.get(),
+                        circleStack.get(),
+                        hasPlayer,
+                    ),
+            );
+        },
+        (rest, previous) => {
+            if (publishRest && rest != null && rest !== previous)
+                runOnJS(publishRest)(rest);
+        },
+    );
     const sortAction = useBottomRowAction();
     const [lastAction, setLastAction] = useState(sortAction);
     if (sortAction && sortAction !== lastAction) setLastAction(sortAction);
@@ -131,9 +151,10 @@ function MediaPlayerRow({
     // Always the row's rightmost control, except while the multiselect
     // toolbar takes the row.
     const assistantVisible = !barsHidden && !selectionVisible;
-    // a screen can ask for the assistant one slot up, over its own control at
-    // the row's right end (`useRaiseAssistantButton`)
-    const assistantRaised = useAssistantRaised();
+    // a screen can ask for the assistant raised, over its own control at the
+    // row's right end (`useRaiseAssistantButton`)
+    const raisedBy = useAssistantLift();
+    const assistantRaised = raisedBy > 0;
     const { width: windowWidth } = useWindowDimensions();
     const [selectionPanel, setSelectionPanel] = useState({
         source: selectionContent,
@@ -269,15 +290,11 @@ function MediaPlayerRow({
                 SORT_SPRING,
             ),
         );
-        assistantLift.set(
-            withSpring(
-                assistantRaised ? PLAYER_CONTROL_SIZE + OVERLAY_GAP : 0,
-                SORT_SPRING,
-            ),
-        );
+        assistantLift.set(withSpring(raisedBy, SORT_SPRING));
     }, [
         assistantVisible,
         assistantRaised,
+        raisedBy,
         sortVisible,
         assistantX,
         sortShift,

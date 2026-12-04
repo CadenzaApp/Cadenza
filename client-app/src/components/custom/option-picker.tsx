@@ -22,6 +22,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import {
+    GlassLayer,
     GlassSurface,
     shouldShowGlassOutline,
 } from "@/components/ui/glass-surface";
@@ -209,83 +210,87 @@ export function OptionPicker({
             animationType="fade"
             onRequestClose={close}
         >
-            <KeyboardAvoidingView
-                behavior={Platform.OS === "ios" ? "padding" : undefined}
-                className="flex-1"
-            >
-                <Pressable
-                    className="flex-1 items-center justify-center bg-black/70"
-                    onPress={close}
+            {/* a modal is a new layer, so glass here is not glass on glass,
+                even when it opens from inside a popup */}
+            <GlassLayer active={false}>
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === "ios" ? "padding" : undefined}
+                    className="flex-1"
                 >
                     <Pressable
-                        accessibilityViewIsModal
-                        onPress={(event) => event.stopPropagation()}
-                        className={cn(
-                            "overflow-hidden rounded-xl px-4 pb-2 gap-3",
-                            outlined && "border border-border",
-                        )}
-                        // explicit, so the title always clears the top edge
-                        style={{
-                            width,
-                            maxHeight,
-                            paddingTop: HEADER_TOP_SPACE,
-                        }}
+                        className="flex-1 items-center justify-center bg-black/70"
+                        onPress={close}
                     >
-                        <View
-                            pointerEvents="none"
-                            style={StyleSheet.absoluteFill}
+                        <Pressable
+                            accessibilityViewIsModal
+                            onPress={(event) => event.stopPropagation()}
+                            className={cn(
+                                "overflow-hidden rounded-xl px-4 pb-2 gap-3",
+                                outlined && "border border-border",
+                            )}
+                            // explicit, so the title always clears the top edge
+                            style={{
+                                width,
+                                maxHeight,
+                                paddingTop: HEADER_TOP_SPACE,
+                            }}
                         >
-                            <GlassSurface
-                                variant="regular"
+                            <View
+                                pointerEvents="none"
                                 style={StyleSheet.absoluteFill}
-                            />
-                        </View>
-                        <View
-                            className="flex-row items-center justify-between gap-3"
-                            style={{ paddingTop: 8, paddingBottom: 8 }}
-                        >
-                            <Text className="flex-1 text-xl font-bold text-popover-foreground">
-                                {title}
-                            </Text>
-                            <Pressable
-                                onPress={close}
-                                hitSlop={10}
-                                accessibilityRole="button"
-                                accessibilityLabel="Close"
-                                className="h-10 w-10 items-center justify-center rounded-full active:bg-accent"
                             >
-                                <Ionicons
-                                    name="close"
-                                    size={26}
-                                    color={colors.text}
+                                <GlassSurface
+                                    variant="regular"
+                                    style={StyleSheet.absoluteFill}
                                 />
-                            </Pressable>
-                        </View>
+                            </View>
+                            <View
+                                className="flex-row items-center justify-between gap-3"
+                                style={{ paddingTop: 8, paddingBottom: 8 }}
+                            >
+                                <Text className="flex-1 text-xl font-bold text-popover-foreground">
+                                    {title}
+                                </Text>
+                                <Pressable
+                                    onPress={close}
+                                    hitSlop={10}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Close"
+                                    className="h-10 w-10 items-center justify-center rounded-full active:bg-accent"
+                                >
+                                    <Ionicons
+                                        name="close"
+                                        size={26}
+                                        color={colors.text}
+                                    />
+                                </Pressable>
+                            </View>
 
-                        {searchable && (
-                            <SearchField
-                                value={search}
-                                onChangeText={changeSearch}
-                                placeholder="Search"
-                                surface="outline"
-                            />
-                        )}
+                            {searchable && (
+                                <SearchField
+                                    value={search}
+                                    onChangeText={changeSearch}
+                                    placeholder="Search"
+                                    surface="outline"
+                                />
+                            )}
 
-                        <Animated.ScrollView
-                            ref={scrollRef}
-                            onScroll={onScroll}
-                            scrollEventThrottle={16}
-                            style={{ flexGrow: 0 }}
-                            contentContainerStyle={{ paddingBottom: 8 }}
-                            keyboardShouldPersistTaps="handled"
-                            showsVerticalScrollIndicator={false}
-                            stickyHeaderIndices={list.headerIndices}
-                        >
-                            {list.children}
-                        </Animated.ScrollView>
+                            <Animated.ScrollView
+                                ref={scrollRef}
+                                onScroll={onScroll}
+                                scrollEventThrottle={16}
+                                style={{ flexGrow: 0 }}
+                                contentContainerStyle={{ paddingBottom: 8 }}
+                                keyboardShouldPersistTaps="handled"
+                                showsVerticalScrollIndicator={false}
+                                stickyHeaderIndices={list.headerIndices}
+                            >
+                                {list.children}
+                            </Animated.ScrollView>
+                        </Pressable>
                     </Pressable>
-                </Pressable>
-            </KeyboardAvoidingView>
+                </KeyboardAvoidingView>
+            </GlassLayer>
         </Modal>
     );
 }

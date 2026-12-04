@@ -13,6 +13,29 @@ export const PLAYER_ROW_GAP = 8;
 export const PLAYER_SIDE_INSET = 20;
 
 /**
+ * How far above the window's bottom edge the bottom row's controls rest: a
+ * gap over the tab bar, and a gap over the player when it shows as a bar. The
+ * media player host places the row and its sort and assistant buttons by it.
+ */
+export function bottomRowRestingBottom({
+    safeAreaBottom,
+    tabBarHeight,
+    playerHeight,
+}: {
+    safeAreaBottom: number;
+    tabBarHeight: number;
+    /** The player bar's height, or null with no player or a collapsed one. */
+    playerHeight: number | null;
+}) {
+    return (
+        safeAreaBottom +
+        tabBarHeight +
+        PLAYER_ROW_GAP +
+        (playerHeight != null ? playerHeight + PLAYER_ROW_GAP : 0)
+    );
+}
+
+/**
  * iOS 26's floating tab bar is 62pt tall, so its Search circle is 62pt
  * across, and it sits 21pt in from the screen's sides. UIKit does not expose
  * the frame, so these are the measured values fabbar ships.

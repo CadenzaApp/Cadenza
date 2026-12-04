@@ -49,8 +49,9 @@ Sort and the plus action on Library Tags share `useBottomRowActionButton` (the p
 sheets; the host owns placement. The assistant button is always the row's rightmost
 control, whenever the row shows except under multiselect; a row action sits one slot to its
 left and both share the same lift, scale, and dock. A focused screen can raise the assistant
-one slot instead (`useRaiseAssistantButton`), over a control of its own at the row's right end;
-the advanced query builder does, for its results button. A row action then keeps the right end. Floating bottom glass always clips to its radius. Unclipped, it
+by a lift it measures instead (`useRaiseAssistantButton`), over a control of its own at the row's
+right end; the advanced query builder does, for its results row, which it places on the row with
+`useBottomRowAnchor`. Both use `bottomRowRestingBottom`, so the gaps match the player's. A row action then keeps the right end. Floating bottom glass always clips to its radius. Unclipped, it
 goes square on Android, and on iOS it paints dark rectangles whenever UIKit clips something above
 it, like the screen behind any sheet. Artwork and
 transport content have separate clipping.

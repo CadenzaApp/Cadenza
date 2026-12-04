@@ -13,7 +13,12 @@ import {
     useState,
     type ReactNode,
 } from "react";
-import { Keyboard, Platform, type View } from "react-native";
+import {
+    Keyboard,
+    Platform,
+    useWindowDimensions,
+    type View,
+} from "react-native";
 import {
     useSafeAreaFrame,
     useSafeAreaInsets,
@@ -32,7 +37,9 @@ import {
     playerHostIsActive,
     baseRouteUnderSheets,
     nativePlayerAccessoryEnabled,
+    bottomRowRestingBottom,
     OVERLAY_GAP,
+    PLAYER_ROW_GAP,
     PLAYER_CONTROL_SIZE,
     PLAYER_SIDE_INSET,
     rightOffsetOverSearch,
@@ -55,7 +62,8 @@ export const BOTTOM_ACTION_RIGHT_OFFSET = GLASS_TAB_BAR
     ? rightOffsetOverSearch(PLAYER_CONTROL_SIZE)
     : PLAYER_SIDE_INSET;
 
-const NATIVE_TAB_BAR_HEIGHT = Platform.select({
+/** The tab bar's height as the bottom row clears it. */
+export const NATIVE_TAB_BAR_HEIGHT = Platform.select({
     ios: 49,
     android: 80,
     default: 60,
@@ -89,9 +97,15 @@ type BottomBarVisibility = {
     setRowAction: (token: string, action: BottomRowAction | null) => void;
     suppressed: boolean;
     setSuppressed: (token: string, suppressed: boolean) => void;
-    /** The assistant button sits one slot up, above the screen's own control. */
-    assistantRaised: boolean;
-    setAssistantRaised: (token: string, raised: boolean) => void;
+    /** How far the assistant button sits raised over the screen's own control, or 0. */
+    assistantLift: number;
+    setAssistantLift: (token: string, lift: number) => void;
+    /**
+     * Where, in window points from the top, the bottom row's controls rest
+     * their bottom edge right now, or null before the host has measured it.
+     */
+    bottomRowRest: number | null;
+    setBottomRowRest: (rest: number | null) => void;
 };
 
 const NativePlayerAccessoryContext = createContext(false);
@@ -168,26 +182,29 @@ export function BottomBarVisibilityProvider({
             return next;
         });
     }, []);
-    const [raisedTokens, setRaisedTokens] = useState<ReadonlySet<string>>(
-        () => new Set(),
+    const [lifts, setLifts] = useState<ReadonlyMap<string, number>>(
+        () => new Map(),
     );
-    const setAssistantRaised = useCallback((token: string, raised: boolean) => {
-        setRaisedTokens((current) => {
-            if (current.has(token) === raised) return current;
-            const next = new Set(current);
-            if (raised) next.add(token);
+    const setAssistantLift = useCallback((token: string, lift: number) => {
+        setLifts((current) => {
+            if ((current.get(token) ?? 0) === lift) return current;
+            const next = new Map(current);
+            if (lift > 0) next.set(token, lift);
             else next.delete(token);
             return next;
         });
     }, []);
+    const [bottomRowRest, setBottomRowRest] = useState<number | null>(null);
     const value = useMemo(
         () => ({
             rowAction: Array.from(rowActions.values()).at(-1) ?? null,
             setRowAction,
             suppressed: keyboardVisible || tokens.size > 0,
             setSuppressed,
-            assistantRaised: raisedTokens.size > 0,
-            setAssistantRaised,
+            assistantLift: Math.max(0, ...lifts.values()),
+            setAssistantLift,
+            bottomRowRest,
+            setBottomRowRest,
         }),
         [
             keyboardVisible,
@@ -195,8 +212,9 @@ export function BottomBarVisibilityProvider({
             tokens,
             rowActions,
             setRowAction,
-            raisedTokens,
-            setAssistantRaised,
+            lifts,
+            setAssistantLift,
+            bottomRowRest,
         ],
     );
 
@@ -239,29 +257,34 @@ export function useBottomRowAction() {
 }
 
 /**
- * Raises the bottom row's assistant button one slot, so it sits above the
- * caller's own control at the row's right end instead of beside it. Only
- * while the calling screen is focused, so leaving it puts the button back.
- * The advanced query builder uses it to stack the assistant over its results
- * button and keep undo and redo on the bottom row.
+ * Raises the bottom row's assistant button by `lift`, so it sits above the
+ * caller's own control at the row's right end instead of beside it. Pass the
+ * control's height plus `PLAYER_ROW_GAP` for the same gap the row keeps over
+ * the player, or 0 to leave the button where it is. Only while the calling
+ * screen is focused, so leaving it puts the button back. The advanced query
+ * builder uses it to stack the assistant over its results button and keep
+ * undo and redo on the bottom row.
  */
-export function useRaiseAssistantButton(raised = true) {
+export function useRaiseAssistantButton(lift: number) {
     const focused = useIsFocused();
-    const setRaised = useContext(
-        BottomBarVisibilityContext,
-    )?.setAssistantRaised;
+    const setLift = useContext(BottomBarVisibilityContext)?.setAssistantLift;
     const token = useId();
-    const active = raised && focused;
+    const active = focused ? lift : 0;
     useLayoutEffect(() => {
-        if (!setRaised) return;
-        setRaised(token, active);
-        return () => setRaised(token, false);
-    }, [setRaised, token, active]);
+        if (!setLift) return;
+        setLift(token, active);
+        return () => setLift(token, 0);
+    }, [setLift, token, active]);
 }
 
-/** Whether a focused screen asked for the assistant button one slot up. */
-export function useAssistantRaised() {
-    return useContext(BottomBarVisibilityContext)?.assistantRaised ?? false;
+/** The host's setter for `bottomRowRest`. */
+export function useSetBottomRowRest() {
+    return useContext(BottomBarVisibilityContext)?.setBottomRowRest ?? null;
+}
+
+/** How far a focused screen asked for the assistant button raised, or 0. */
+export function useAssistantLift() {
+    return useContext(BottomBarVisibilityContext)?.assistantLift ?? 0;
 }
 
 /** Hides both bottom bars while this caller's condition is true. */
@@ -446,6 +469,45 @@ export function useMeasuredFloatingActionBottom() {
                 : insets.floatingActionBottom,
         /** Whether to render the measuring view at all. */
         measuring,
+        measureRef: ref,
+        onMeasureLayout: onLayout,
+    };
+}
+
+/**
+ * `bottom` for a control that sits on the bottom row itself, the way the
+ * advanced query builder's undo and results row does: its bottom edge where
+ * the row's own controls rest, a gap over the player bar, or over the tab bar
+ * with no player. The media player host publishes that spot as it moves, so
+ * this follows the player rather than guessing at it. Put `measureRef` and
+ * `onMeasureLayout` on a view that fills the control's container.
+ */
+export function useBottomRowAnchor() {
+    const insets = useSafeAreaInsets();
+    const window = useWindowDimensions();
+    const rest = useContext(BottomBarVisibilityContext)?.bottomRowRest ?? null;
+    const ref = useRef<View>(null);
+    // the container's bottom edge, in window points from the top
+    const [containerBottom, setContainerBottom] = useState<number | null>(null);
+    const onLayout = useCallback(() => {
+        ref.current?.measureInWindow((_x, y, _width, height) => {
+            if (height > 0) setContainerBottom(y + height);
+        });
+    }, []);
+    const end = containerBottom ?? window.height;
+    // until the host reports, where it rests with no player
+    const bottom =
+        rest != null
+            ? end - rest
+            : bottomRowRestingBottom({
+                  safeAreaBottom: insets.bottom,
+                  tabBarHeight: NATIVE_TAB_BAR_HEIGHT,
+                  playerHeight: null,
+              }) -
+              (window.height - end);
+
+    return {
+        bottom: Math.max(PLAYER_ROW_GAP, bottom),
         measureRef: ref,
         onMeasureLayout: onLayout,
     };
