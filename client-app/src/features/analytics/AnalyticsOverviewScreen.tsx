@@ -10,7 +10,7 @@ import {
     type AnalyticsSummary,
     type EntityPlayCount,
 } from "@/lib/routes/analytics";
-import { useScreenOverlayInsets } from "@/lib/screen-overlay";
+import { useMeasuredContentBottomInset } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
 
@@ -40,7 +40,9 @@ import { TopShelves } from "./TopShelves";
  * in the period's top tag colors.
  */
 export function AnalyticsOverviewScreen() {
-    const { contentBottomInset } = useScreenOverlayInsets();
+    // measured: on Android this screen can run on under the tab bar
+    const { contentBottomInset, measureRef, onMeasureLayout } =
+        useMeasuredContentBottomInset();
     const scroll = useScreenScroll();
     const { period } = useAnalyticsPeriod();
     // Keep the explicit tag filter when changing the page's period.
@@ -57,7 +59,11 @@ export function AnalyticsOverviewScreen() {
     const nebula = useNebulaColors(summary, accent);
 
     return (
-        <View className="flex-1 bg-background">
+        <View
+            ref={measureRef}
+            onLayout={onMeasureLayout}
+            className="flex-1 bg-background"
+        >
             {/* fixed to the screen, so the page slides over it, overscroll
                 included */}
             <NebulaBackdrop colors={nebula} />

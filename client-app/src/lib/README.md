@@ -417,6 +417,10 @@ screen pushed inside a tab's stack, like Library Songs, can run on under the bar
 `useMeasuredFloatingActionBottom` measures where a floating control's container really ends and,
 when it reaches the bottom of the window, clears the tab bar and the player itself.
 `ScreenFloatingBubble` uses it.
+`useMeasuredContentBottomInset` does the same for a scroller's bottom padding: on Android it pads
+for the tab bar, system inset, and player, less however far above the window's bottom the screen
+already ends. The Analytics overview and detail scrollers use it; their last rows sat behind the
+bar without it. iOS gets `contentBottomInset` unchanged.
 
 Expo does not expose the native tab bar's measured height because the bar can move to another
 edge on other device classes. The absolute-control clearance uses the standard platform bar

@@ -5,7 +5,7 @@ import { View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { Text } from "@/components/ui/text";
-import { useScreenOverlayInsets } from "@/lib/screen-overlay";
+import { useMeasuredContentBottomInset } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
 
@@ -42,7 +42,9 @@ export function AnalyticsScrollScreen({
     children,
 }: Props) {
     const navigation = useNavigation();
-    const { contentBottomInset } = useScreenOverlayInsets();
+    // measured: on Android this screen can run on under the tab bar
+    const { contentBottomInset, measureRef, onMeasureLayout } =
+        useMeasuredContentBottomInset();
     const scroll = useScreenScroll();
 
     useLayoutEffect(() => {
@@ -50,7 +52,11 @@ export function AnalyticsScrollScreen({
     }, [navigation, title]);
 
     return (
-        <View className="flex-1 bg-background">
+        <View
+            ref={measureRef}
+            onLayout={onMeasureLayout}
+            className="flex-1 bg-background"
+        >
             <View className="px-5 pb-3 pt-5">
                 <PeriodBar />
             </View>
