@@ -95,6 +95,8 @@ Assistant section of [backend-api/src/services/README.md](../../../../backend-ap
   height the native sheet already lost to resizing. It captures the resting body height
   before focus and follows keyboard frame changes, including the predictive-text bar.
   It does not compare the sheet's local window origin with keyboard screen coordinates.
+  `fullKeyboardHeight` (`keyboard-overlap.ts`) adds the navigation bar back on Android: React
+  Native reports the keyboard there less that bar, but the edge to edge sheet runs behind it.
 - The chat list has `nestedScrollEnabled`, so on Android the sheet lets it scroll first and
   only moves itself once the list is at its top or cannot scroll.
 - Shuffle on the song card shuffles the songs itself and starts at the first, with Apple's

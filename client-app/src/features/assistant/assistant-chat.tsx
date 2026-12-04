@@ -55,7 +55,7 @@ import {
 } from "./chat-parts";
 import { PlaybackSnapshotBridge } from "./playback-snapshot";
 import { useAssistantChat } from "./use-assistant-chat";
-import { keyboardOverlap } from "./keyboard-overlap";
+import { fullKeyboardHeight, keyboardOverlap } from "./keyboard-overlap";
 
 /** The most a user can type into one message. The backend cuts at 4000. */
 const MAX_MESSAGE_LENGTH = 2000;
@@ -112,7 +112,7 @@ export function AssistantChat() {
         overlap: keyboardOverlap,
         onLayout: onBodyLayout,
         onFocus,
-    } = useKeyboardOverlap();
+    } = useKeyboardOverlap(insets.bottom);
 
     // How much of the list is out of sight below its bottom edge, so the blur
     // under the composer shows only while something is under it.
@@ -459,8 +459,11 @@ function ComposerEdgeBlur({
     );
 }
 
-/** Keeps the bottom-aligned sheet's composer above the keyboard. */
-function useKeyboardOverlap() {
+/**
+ * Keeps the bottom-aligned sheet's composer above the keyboard. `bottomInset`
+ * is the navigation bar's, which Android leaves out of the keyboard's height.
+ */
+function useKeyboardOverlap(bottomInset: number) {
     const [overlap, setOverlap] = useState(0);
     const restingHeight = useRef(0);
     const bodyHeight = useRef(0);
@@ -497,14 +500,20 @@ function useKeyboardOverlap() {
 
     useEffect(() => {
         const ios = Platform.OS === "ios";
-        const change = (event: KeyboardEvent) => {
-            const { height, screenY } = event.endCoordinates;
-            // Both values here are screen measurements. A sheet's local
-            // measureInWindow origin need not match the keyboard's origin.
-            keyboardHeight.current = Math.max(
-                0,
-                Math.min(height, Dimensions.get("screen").height - screenY),
+        const measureKeyboard = (keyboard: {
+            height: number;
+            screenY: number;
+        }) =>
+            fullKeyboardHeight(
+                Platform.OS,
+                keyboard,
+                Dimensions.get("screen").height,
+                bottomInset,
             );
+        const change = (event: KeyboardEvent) => {
+            // Screen measurements only. A sheet's local measureInWindow
+            // origin need not match the keyboard's origin.
+            keyboardHeight.current = measureKeyboard(event.endCoordinates);
             opening.current = keyboardHeight.current > 0;
             if (ios) Keyboard.scheduleLayoutAnimation(event);
             updateOverlap();
@@ -525,14 +534,14 @@ function useKeyboardOverlap() {
         );
         const metrics = Keyboard.metrics();
         if (metrics) {
-            keyboardHeight.current = metrics.height;
+            keyboardHeight.current = measureKeyboard(metrics);
             updateOverlap();
         }
         return () => {
             changed.remove();
             hidden.remove();
         };
-    }, [updateOverlap]);
+    }, [updateOverlap, bottomInset]);
 
     return { overlap, onLayout, onFocus };
 }
