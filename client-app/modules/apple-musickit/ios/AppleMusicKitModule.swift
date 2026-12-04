@@ -928,7 +928,7 @@ public class AppleMusicKitModule: Module {
     @available(iOS 15.0, *)
     private func catalogSongs(
         _ ids: [String],
-        properties: [PartialMusicProperty<Song>] = []
+        properties: [PartialMusicAsyncProperty<Song>] = []
     ) async throws -> [Song] {
         guard !ids.isEmpty else { return [] }
         var request = MusicCatalogResourceRequest<Song>(
