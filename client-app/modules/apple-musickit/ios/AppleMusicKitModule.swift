@@ -218,17 +218,23 @@ public class AppleMusicKitModule: Module {
     }
 
     /// Runs a MusicKit request. MusicKit throws its own error for an HTTP
-    /// failure, which reaches JS as an opaque "MusicDataRequest.Error error 1".
-    /// A 429 (too many requests) is rethrown the way the REST path reports it,
-    /// "Apple Music API error (429)", so JS pauses reads the same way for
-    /// both. Anything else is rethrown unchanged.
-    private func musicKitResponse<T>(_ send: () async throws -> T) async throws -> T {
+    /// failure, which reaches JS as an opaque "MusicDataRequest.Error error 1",
+    /// so it is rethrown the way the REST path reports it, "Apple Music API
+    /// error (<status>)", with Apple's code and detail. JS then pauses on a
+    /// 429 the same way for both. Anything else is rethrown unchanged.
+    /// `onNotFound` answers a 404 instead, for a caller that has another way.
+    private func musicKitResponse<T>(
+        onNotFound: (() async throws -> T)? = nil,
+        _ send: () async throws -> T
+    ) async throws -> T {
         do {
             return try await send()
-        } catch let error as MusicDataRequest.Error where error.status == 429 {
+        } catch let error as MusicDataRequest.Error where error.status == 404 && onNotFound != nil {
+            return try await onNotFound!()
+        } catch let error as MusicDataRequest.Error {
             throw MusicKitException(
                 name: "ERR_APPLE_MUSIC_API",
-                reason: "Apple Music API error (429): \(error.localizedDescription)")
+                reason: "Apple Music API error (\(error.status)): \(error.code) \(error.title). \(error.detailText)")
         }
     }
 
@@ -889,13 +895,54 @@ public class AppleMusicKitModule: Module {
 
     /// Catalog songs by id over REST, in the same shape as the MusicKit path.
     private func catalogSongsREST(_ ids: [String]) async throws -> [[String: Any]] {
+        try await catalogSongResourcesREST(ids, include: "albums,artists")
+            .map(formatAPIResource)
+    }
+
+    /// Raw catalog song resources by id, skipping any Apple does not have.
+    /// Apple takes 300 ids a request, and answers 404 when it has none of
+    /// them, which is no songs rather than a failure.
+    private func catalogSongResourcesREST(
+        _ ids: [String],
+        include: String? = nil
+    ) async throws -> [[String: Any]] {
         let storefront = try await currentStorefrontID()
-        let encodedIds = ids
-            .map { self.queryValue($0) }
-            .joined(separator: ",")
-        let response = try await makeAPIRequest(
-            path: "/v1/catalog/\(storefront)/songs?ids=\(encodedIds)&include=albums,artists")
-        return (response["data"] as? [[String: Any]] ?? []).map(formatAPIResource)
+        let includeQuery = include.map { "&include=\($0)" } ?? ""
+        var resources: [[String: Any]] = []
+        for batchStart in stride(from: 0, to: ids.count, by: 300) {
+            let encodedIds = ids[batchStart..<min(batchStart + 300, ids.count)]
+                .map { self.queryValue($0) }
+                .joined(separator: ",")
+            let response = try await makeAPIRequest(
+                path: "/v1/catalog/\(storefront)/songs?ids=\(encodedIds)\(includeQuery)",
+                allowNotFound: true)
+            resources.append(contentsOf: response["data"] as? [[String: Any]] ?? [])
+        }
+        return resources
+    }
+
+    /// Catalog songs for `ids`, in no particular order, skipping any Apple no
+    /// longer has or this storefront does not carry. MusicKit fails the whole
+    /// request over one of those with a 404, so on a 404 the REST lookup finds
+    /// which ids are left and MusicKit is asked for just those.
+    @available(iOS 15.0, *)
+    private func catalogSongs(
+        _ ids: [String],
+        properties: [PartialMusicProperty<Song>] = []
+    ) async throws -> [Song] {
+        guard !ids.isEmpty else { return [] }
+        var request = MusicCatalogResourceRequest<Song>(
+            matching: \.id, memberOf: ids.map { MusicItemID($0) })
+        request.properties = properties
+        return try await musicKitResponse(onNotFound: {
+            let found = try await self.catalogSongResourcesREST(ids)
+                .compactMap { $0["id"] as? String }
+            // fewer ids each time, so this always ends
+            guard !found.isEmpty, found.count < ids.count else { return [] }
+            return try await self.catalogSongs(found, properties: properties)
+        }) { [request] in
+            Array(try await request.response().items)
+        }
     }
 
     private func playbackSnapshot() -> [String: Any] {
@@ -951,12 +998,8 @@ public class AppleMusicKitModule: Module {
             }
         }
 
-        if !catalogIDs.isEmpty {
-            let request = MusicCatalogResourceRequest<Song>(
-                matching: \.id,
-                memberOf: catalogIDs.map { MusicItemID($0) })
-            let response = try await request.response()
-            for song in response.items { songsByID[song.id.rawValue] = song }
+        for song in try await catalogSongs(catalogIDs) {
+            songsByID[song.id.rawValue] = song
         }
 
         return ids.compactMap { songsByID[$0] }
@@ -1226,17 +1269,12 @@ public class AppleMusicKitModule: Module {
             if !catalogIds.isEmpty, !self.hasUserToken {
                 fetchedResults.append(contentsOf: try await self.catalogSongsREST(catalogIds))
             } else if !catalogIds.isEmpty {
-                let musicItemIds = catalogIds.map { MusicItemID($0) }
-                var request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: musicItemIds)
                 // albums and artists are not loaded by default, and albumID and
                 // artistId are read off them
-                request.properties = [.albums, .artists]
-                let response = try await self.musicKitResponse { [request] in
-                    try await request.response()
-                }
-
-                let catalogFormatted = response.items.map { self.formatSong($0, playbackType: "song") }
-                fetchedResults.append(contentsOf: catalogFormatted)
+                let songs = try await self.catalogSongs(
+                    catalogIds, properties: [.albums, .artists])
+                fetchedResults.append(
+                    contentsOf: songs.map { self.formatSong($0, playbackType: "song") })
             }
 
             // Restore original order
@@ -1327,7 +1365,9 @@ public class AppleMusicKitModule: Module {
                     .map { self.queryValue($0) }
                     .joined(separator: ",")
                 let response = try await self.makeAPIRequest(
-                    path: "/v1/me/library/\(kind)?ids=\(encodedIds)")
+                    path: "/v1/me/library/\(kind)?ids=\(encodedIds)",
+                    // none of them found, so none to show
+                    allowNotFound: true)
                 for item in response["data"] as? [[String: Any]] ?? [] {
                     fetchedResults.append(self.formatAPIResource(item))
                 }
@@ -1339,7 +1379,9 @@ public class AppleMusicKitModule: Module {
                     .map { self.queryValue($0) }
                     .joined(separator: ",")
                 let response = try await self.makeAPIRequest(
-                    path: "/v1/catalog/\(storefrontID)/\(kind)?ids=\(encodedIds)")
+                    path: "/v1/catalog/\(storefrontID)/\(kind)?ids=\(encodedIds)",
+                    // none of them found, so none to show
+                    allowNotFound: true)
                 for item in response["data"] as? [[String: Any]] ?? [] {
                     fetchedResults.append(self.formatAPIResource(item))
                 }

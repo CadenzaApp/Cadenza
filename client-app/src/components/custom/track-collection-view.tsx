@@ -46,6 +46,17 @@ import { cn } from "@/lib/utils";
 const ARTWORK_SIZE = 240;
 const ARTWORK_SCROLL_SCALE_DISTANCE = 120;
 
+/** Readable text for a failed load, shown in dev builds only. */
+function errorMessage(error: unknown) {
+    if (error instanceof Error) return error.message;
+    if (typeof error === "string") return error;
+    try {
+        return JSON.stringify(error);
+    } catch {
+        return String(error);
+    }
+}
+
 /** How far the hero artwork has shrunk, scrolled this far down. */
 function artworkScale(scrollY: number) {
     "worklet";
@@ -212,6 +223,11 @@ export function TrackCollectionView({
     const hasNextPage = pagination?.hasNextPage ?? false;
     const loadingNextPage = pagination?.isLoadingNextPage ?? false;
     const loadNextPage = pagination?.onLoadNextPage;
+    // the screen only says "Failed to load tracks.", so the cause goes to the log
+    useEffect(() => {
+        if (error)
+            logHandledError(`Loading tracks for "${title}" failed`, error);
+    }, [error, title]);
     useEffect(() => {
         if (
             !isFocused ||
@@ -416,6 +432,7 @@ export function TrackCollectionView({
     const errorText = error ? (
         <Text className="mt-3 text-center text-destructive">
             Failed to load tracks.
+            {__DEV__ ? `\n${errorMessage(error)}` : null}
         </Text>
     ) : null;
 

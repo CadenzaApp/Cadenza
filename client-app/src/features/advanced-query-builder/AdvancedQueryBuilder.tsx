@@ -1,15 +1,17 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 
 import { Text } from "@/components/ui/text";
 import {
+    useBottomRowAnchor,
     useRaiseAssistantButton,
     useScreenOverlayInsets,
 } from "@/lib/screen-overlay";
 import {
     OVERLAY_GAP,
     PLAYER_CONTROL_SIZE,
+    PLAYER_ROW_GAP,
 } from "@/lib/screen-overlay-geometry";
 import { Tag } from "@/lib/types";
 
@@ -67,20 +69,23 @@ export function AdvancedQueryBuilder({
     setRootWithSuggestedTag,
     message,
 }: Props) {
-    // the native tab bar floats over this screen, so the floating actions
-    // and the editor's bottom edge clear all of it, the same as the palette
-    // in the simple builder
-    const { floatingOverTabBarBottom, bottomControlRowVisible } =
-        useScreenOverlayInsets();
+    const { bottomControlRowVisible } = useScreenOverlayInsets();
     // The results and history row sits on the bottom row itself, undo and
-    // redo at its left, results at its right. The assistant button, which
-    // otherwise takes the row's right end, moves one slot up to sit over the
-    // results button while this screen shows.
-    useRaiseAssistantButton();
-    const actionsBottom = floatingOverTabBarBottom;
+    // redo at its left, results at its right: a gap over the player, or over
+    // the tab bar with no player. The assistant button, which otherwise takes
+    // the row's right end, sits the same gap above it while this screen shows.
+    const {
+        bottom: actionsBottom,
+        measureRef,
+        onMeasureLayout,
+    } = useBottomRowAnchor();
+    const [rowHeight, setRowHeight] = useState(0);
+    useRaiseAssistantButton(rowHeight > 0 ? rowHeight + PLAYER_ROW_GAP : 0);
     // the scroll runs on under the row and the raised assistant above it
     const scrollBottom =
-        64 + (bottomControlRowVisible ? PLAYER_CONTROL_SIZE + OVERLAY_GAP : 0);
+        OVERLAY_GAP * 2 +
+        rowHeight +
+        (bottomControlRowVisible ? PLAYER_ROW_GAP + PLAYER_CONTROL_SIZE : 0);
     const builderTags = useMemo<BuilderTags>(() => {
         const ownIds = new Set([...tags, ...activityTags].map((tag) => tag.id));
         const suggested = includeSuggested
@@ -141,6 +146,8 @@ export function AdvancedQueryBuilder({
 
     return (
         <View
+            ref={measureRef}
+            onLayout={onMeasureLayout}
             className="flex-1 gap-3 px-4 pt-4"
             style={{ paddingBottom: actionsBottom }}
         >
@@ -168,6 +175,9 @@ export function AdvancedQueryBuilder({
                 pointerEvents="box-none"
                 className="absolute right-5 left-5 flex-row items-start justify-between"
                 style={{ bottom: actionsBottom }}
+                onLayout={(event) =>
+                    setRowHeight(event.nativeEvent.layout.height)
+                }
             >
                 <View>{historyAction}</View>
                 {resultsAction}

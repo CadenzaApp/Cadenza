@@ -5,6 +5,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 
 import { Button } from "@/components/ui/button";
 import {
+    GlassLayer,
     GlassSurface,
     shouldShowGlassOutline,
 } from "@/components/ui/glass-surface";
@@ -155,248 +156,268 @@ function TagValueDialogContent({
             animationType="fade"
             onRequestClose={handleClose}
         >
-            <Pressable
-                className="flex-1 bg-black/70 items-center justify-center px-4 py-8"
-                onPress={handleClose}
-            >
+            {/* a modal is a new layer, so glass here is not glass on glass */}
+            <GlassLayer active={false}>
                 <Pressable
-                    onPress={(event) => event.stopPropagation()}
-                    className={
-                        outlined
-                            ? "w-full max-w-[420px] overflow-hidden rounded-xl border border-border p-5 gap-4"
-                            : "w-full max-w-[420px] overflow-hidden rounded-xl p-5 gap-4"
-                    }
+                    className="flex-1 bg-black/70 items-center justify-center px-4 py-8"
+                    onPress={handleClose}
                 >
-                    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                        <GlassSurface
-                            variant="regular"
+                    <Pressable
+                        onPress={(event) => event.stopPropagation()}
+                        className={
+                            outlined
+                                ? "w-full max-w-[420px] overflow-hidden rounded-xl border border-border p-5 gap-4"
+                                : "w-full max-w-[420px] overflow-hidden rounded-xl p-5 gap-4"
+                        }
+                    >
+                        <View
+                            pointerEvents="none"
                             style={StyleSheet.absoluteFill}
-                        />
-                    </View>
-                    <Text className="text-lg font-semibold text-foreground">
-                        {mode === "apply" ? "Add" : "Edit"} {tag.name}
-                    </Text>
-
-                    <View className="gap-1.5">
-                        <Label>{TAG_TYPE_LABELS[tag.type]}</Label>
-
-                        {tag.type === "text" && (
-                            <Input
-                                value={rawValue}
-                                onChangeText={setRawValue}
-                                placeholder="Enter text here"
-                                returnKeyType="done"
-                                autoFocus
+                        >
+                            <GlassSurface
+                                variant="regular"
+                                style={StyleSheet.absoluteFill}
                             />
-                        )}
+                        </View>
+                        <Text className="text-lg font-semibold text-foreground">
+                            {mode === "apply" ? "Add" : "Edit"} {tag.name}
+                        </Text>
 
-                        {tag.type === "duration" ? (
-                            <DurationInput
-                                value={rawValue}
-                                onChange={setRawValue}
-                            />
-                        ) : null}
-                        {tag.type === "number" && (
-                            <View className="flex-row items-center gap-2">
-                                <Button
-                                    variant="secondary"
-                                    className="h-10 w-12"
-                                    disabled={!canStep}
-                                    accessibilityLabel="Decrease by one"
-                                    onPress={() => stepValue(-1)}
-                                >
-                                    <Text className="text-xl leading-6">−</Text>
-                                </Button>
-                                <View className="flex-1">
-                                    <Input
-                                        value={rawValue}
-                                        onChangeText={setRawValue}
-                                        placeholder="e.g. 7 or -2.5"
-                                        keyboardType="numeric"
-                                        returnKeyType="done"
-                                        autoFocus
-                                        className="text-center"
-                                    />
-                                </View>
-                                <Button
-                                    variant="secondary"
-                                    className="h-10 w-12"
-                                    disabled={!canStep}
-                                    accessibilityLabel="Increase by one"
-                                    onPress={() => stepValue(1)}
-                                >
-                                    <Text className="text-xl leading-6">+</Text>
-                                </Button>
-                            </View>
-                        )}
+                        <View className="gap-1.5">
+                            <Label>{TAG_TYPE_LABELS[tag.type]}</Label>
 
-                        {tag.type === "checkbox" && (
-                            <Pressable
-                                onPress={() =>
-                                    setRawValue(
-                                        rawValue === "true" ? "false" : "true",
-                                    )
-                                }
-                                accessibilityRole="checkbox"
-                                accessibilityState={{ checked: isChecked }}
-                                hitSlop={6}
-                                className="flex-row items-center gap-3 self-start py-1"
-                            >
-                                <View
-                                    className={`items-center justify-center rounded-md border-2 ${
-                                        isChecked
-                                            ? "bg-primary border-primary"
-                                            : "border-muted-foreground"
-                                    }`}
-                                    style={{
-                                        width: CHECKBOX_SIZE,
-                                        height: CHECKBOX_SIZE,
-                                    }}
-                                >
-                                    {isChecked && (
-                                        <Text
-                                            className="text-primary-foreground font-bold"
-                                            style={{
-                                                fontSize: 15,
-                                                lineHeight: 18,
-                                            }}
-                                        >
-                                            ✓
+                            {tag.type === "text" && (
+                                <Input
+                                    value={rawValue}
+                                    onChangeText={setRawValue}
+                                    placeholder="Enter text here"
+                                    returnKeyType="done"
+                                    autoFocus
+                                />
+                            )}
+
+                            {tag.type === "duration" ? (
+                                <DurationInput
+                                    value={rawValue}
+                                    onChange={setRawValue}
+                                />
+                            ) : null}
+                            {tag.type === "number" && (
+                                <View className="flex-row items-center gap-2">
+                                    <Button
+                                        variant="secondary"
+                                        className="h-10 w-12"
+                                        disabled={!canStep}
+                                        accessibilityLabel="Decrease by one"
+                                        onPress={() => stepValue(-1)}
+                                    >
+                                        <Text className="text-xl leading-6">
+                                            −
                                         </Text>
-                                    )}
+                                    </Button>
+                                    <View className="flex-1">
+                                        <Input
+                                            value={rawValue}
+                                            onChangeText={setRawValue}
+                                            placeholder="e.g. 7 or -2.5"
+                                            keyboardType="numeric"
+                                            returnKeyType="done"
+                                            autoFocus
+                                            className="text-center"
+                                        />
+                                    </View>
+                                    <Button
+                                        variant="secondary"
+                                        className="h-10 w-12"
+                                        disabled={!canStep}
+                                        accessibilityLabel="Increase by one"
+                                        onPress={() => stepValue(1)}
+                                    >
+                                        <Text className="text-xl leading-6">
+                                            +
+                                        </Text>
+                                    </Button>
                                 </View>
-                                <Text className="text-base text-foreground">
-                                    {rawValue === ""
-                                        ? "Not set"
-                                        : isChecked
-                                          ? "True"
-                                          : "False"}
-                                </Text>
-                            </Pressable>
-                        )}
+                            )}
 
-                        {(tag.type === "datetime" || isDateOnly) && (
-                            <View className="gap-2">
-                                {/* The button face is the chosen value, so it
+                            {tag.type === "checkbox" && (
+                                <Pressable
+                                    onPress={() =>
+                                        setRawValue(
+                                            rawValue === "true"
+                                                ? "false"
+                                                : "true",
+                                        )
+                                    }
+                                    accessibilityRole="checkbox"
+                                    accessibilityState={{ checked: isChecked }}
+                                    hitSlop={6}
+                                    className="flex-row items-center gap-3 self-start py-1"
+                                >
+                                    <View
+                                        className={`items-center justify-center rounded-md border-2 ${
+                                            isChecked
+                                                ? "bg-primary border-primary"
+                                                : "border-muted-foreground"
+                                        }`}
+                                        style={{
+                                            width: CHECKBOX_SIZE,
+                                            height: CHECKBOX_SIZE,
+                                        }}
+                                    >
+                                        {isChecked && (
+                                            <Text
+                                                className="text-primary-foreground font-bold"
+                                                style={{
+                                                    fontSize: 15,
+                                                    lineHeight: 18,
+                                                }}
+                                            >
+                                                ✓
+                                            </Text>
+                                        )}
+                                    </View>
+                                    <Text className="text-base text-foreground">
+                                        {rawValue === ""
+                                            ? "Not set"
+                                            : isChecked
+                                              ? "True"
+                                              : "False"}
+                                    </Text>
+                                </Pressable>
+                            )}
+
+                            {(tag.type === "datetime" || isDateOnly) && (
+                                <View className="gap-2">
+                                    {/* The button face is the chosen value, so it
                                     reads large instead of sitting in a small
                                     line underneath. */}
-                                <Button
-                                    variant="secondary"
-                                    className="h-auto py-3"
-                                    onPress={() => {
-                                        setPendingDate(null);
-                                        setPickerStep("date");
-                                    }}
-                                >
-                                    <Text className="text-lg font-medium text-center">
-                                        {rawValue
-                                            ? formatTagValue(tag.type, rawValue)
-                                            : isDateOnly
-                                              ? "Pick date"
-                                              : "Pick date & time"}
-                                    </Text>
-                                </Button>
+                                    <Button
+                                        variant="secondary"
+                                        className="h-auto py-3"
+                                        onPress={() => {
+                                            setPendingDate(null);
+                                            setPickerStep("date");
+                                        }}
+                                    >
+                                        <Text className="text-lg font-medium text-center">
+                                            {rawValue
+                                                ? formatTagValue(
+                                                      tag.type,
+                                                      rawValue,
+                                                  )
+                                                : isDateOnly
+                                                  ? "Pick date"
+                                                  : "Pick date & time"}
+                                        </Text>
+                                    </Button>
 
-                                {pickerStep &&
-                                    (Platform.OS === "android" ? (
-                                        <DateTimePicker
-                                            value={
-                                                pickerStep === "time"
-                                                    ? (pendingDate ??
-                                                      pickerBasisDate)
-                                                    : pickerBasisDate
-                                            }
-                                            mode={pickerStep}
-                                            onValueChange={(_, selectedDate) =>
-                                                handleAndroidPickerChange(
-                                                    selectedDate,
-                                                )
-                                            }
-                                            onDismiss={
-                                                handleAndroidPickerDismiss
-                                            }
-                                        />
-                                    ) : (
-                                        <View className="gap-2">
+                                    {pickerStep &&
+                                        (Platform.OS === "android" ? (
                                             <DateTimePicker
-                                                value={pickerBasisDate}
-                                                mode={
-                                                    isDateOnly
-                                                        ? "date"
-                                                        : "datetime"
+                                                value={
+                                                    pickerStep === "time"
+                                                        ? (pendingDate ??
+                                                          pickerBasisDate)
+                                                        : pickerBasisDate
                                                 }
-                                                display="spinner"
+                                                mode={pickerStep}
                                                 onValueChange={(
                                                     _,
                                                     selectedDate,
-                                                ) => {
-                                                    setRawValue(
-                                                        isDateOnly
-                                                            ? toDateOnly(
-                                                                  selectedDate,
-                                                              )
-                                                            : selectedDate.toISOString(),
-                                                    );
-                                                }}
-                                            />
-                                            <Button
-                                                variant="secondary"
-                                                onPress={() =>
-                                                    setPickerStep(null)
+                                                ) =>
+                                                    handleAndroidPickerChange(
+                                                        selectedDate,
+                                                    )
                                                 }
-                                            >
-                                                <Text>Done</Text>
-                                            </Button>
-                                        </View>
-                                    ))}
-                            </View>
-                        )}
+                                                onDismiss={
+                                                    handleAndroidPickerDismiss
+                                                }
+                                            />
+                                        ) : (
+                                            <View className="gap-2">
+                                                <DateTimePicker
+                                                    value={pickerBasisDate}
+                                                    mode={
+                                                        isDateOnly
+                                                            ? "date"
+                                                            : "datetime"
+                                                    }
+                                                    display="spinner"
+                                                    onValueChange={(
+                                                        _,
+                                                        selectedDate,
+                                                    ) => {
+                                                        setRawValue(
+                                                            isDateOnly
+                                                                ? toDateOnly(
+                                                                      selectedDate,
+                                                                  )
+                                                                : selectedDate.toISOString(),
+                                                        );
+                                                    }}
+                                                />
+                                                <Button
+                                                    variant="secondary"
+                                                    onPress={() =>
+                                                        setPickerStep(null)
+                                                    }
+                                                >
+                                                    <Text>Done</Text>
+                                                </Button>
+                                            </View>
+                                        ))}
+                                </View>
+                            )}
 
-                        {validationErr && (
-                            <Text className="text-destructive text-sm">
-                                {validationErr}
-                            </Text>
-                        )}
-
-                        {rawValue !== "" && (
-                            <Pressable
-                                onPress={() => setRawValue("")}
-                                hitSlop={6}
-                                className="self-start"
-                            >
-                                <Text className="text-muted-foreground text-sm underline">
-                                    Clear value
+                            {validationErr && (
+                                <Text className="text-destructive text-sm">
+                                    {validationErr}
                                 </Text>
-                            </Pressable>
+                            )}
+
+                            {rawValue !== "" && (
+                                <Pressable
+                                    onPress={() => setRawValue("")}
+                                    hitSlop={6}
+                                    className="self-start"
+                                >
+                                    <Text className="text-muted-foreground text-sm underline">
+                                        Clear value
+                                    </Text>
+                                </Pressable>
+                            )}
+                        </View>
+
+                        <View className="flex-row gap-2.5">
+                            <Button
+                                variant="secondary"
+                                onPress={handleClose}
+                                className="flex-1"
+                            >
+                                <Text>Cancel</Text>
+                            </Button>
+                            <Button
+                                onPress={handleSubmit}
+                                disabled={validationErr != null}
+                                className="flex-1"
+                            >
+                                <Text>
+                                    {mode === "apply" ? "Add tag" : "Save"}
+                                </Text>
+                            </Button>
+                        </View>
+
+                        {mode === "edit" && onRemove && (
+                            <Button variant="ghost" onPress={onRemove}>
+                                <Text className="text-destructive">
+                                    Remove tag from song
+                                </Text>
+                            </Button>
                         )}
-                    </View>
-
-                    <View className="flex-row gap-2.5">
-                        <Button
-                            variant="secondary"
-                            onPress={handleClose}
-                            className="flex-1"
-                        >
-                            <Text>Cancel</Text>
-                        </Button>
-                        <Button
-                            onPress={handleSubmit}
-                            disabled={validationErr != null}
-                            className="flex-1"
-                        >
-                            <Text>{mode === "apply" ? "Add tag" : "Save"}</Text>
-                        </Button>
-                    </View>
-
-                    {mode === "edit" && onRemove && (
-                        <Button variant="ghost" onPress={onRemove}>
-                            <Text className="text-destructive">
-                                Remove tag from song
-                            </Text>
-                        </Button>
-                    )}
+                    </Pressable>
                 </Pressable>
-            </Pressable>
+            </GlassLayer>
         </Modal>
     );
 }

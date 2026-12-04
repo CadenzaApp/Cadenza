@@ -332,7 +332,9 @@ function fixture(collapsed = true) {
                 usePlayerHostActive: () => r.hostActive ?? r.focused,
                 useShowsRootPlayerOverlay: () => false,
                 useBottomRowAction: () => r.action ?? null,
-                useAssistantRaised: () => r.assistantRaised ?? false,
+                useAssistantLift: () => r.assistantLift ?? 0,
+                useSetBottomRowRest: () => null,
+                NATIVE_TAB_BAR_HEIGHT: 49,
             };
         if (name === "@/features/assistant/assistant-button")
             return { AssistantRowButton: "AssistantRowButton" };
