@@ -325,8 +325,8 @@ export function SettingsTile({
             onPress={onPress}
             className="flex-1 active:opacity-60"
         >
-            <GlassPanel className="flex-1">
-                <View className="min-h-36 flex-1 justify-between gap-3 p-4">
+            <GlassPanel className="grow">
+                <View className="min-h-36 grow justify-between gap-3 p-4">
                     <View className="flex-row items-start justify-between">
                         <SettingsIcon name={icon} size={28} />
                         <SettingsChevron />
