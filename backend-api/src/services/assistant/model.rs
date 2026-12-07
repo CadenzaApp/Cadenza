@@ -89,7 +89,7 @@ impl AssistantModel for OpenAiAssistantModel {
     ) -> Result<ModelTurn, CadenzaError> {
         let body = json!({
             "model": ASSISTANT_MODEL,
-            "reasoning": { "effort": "medium" },
+            "reasoning": { "effort": "low" },
             "include": ["reasoning.encrypted_content"],
             "instructions": instructions,
             "input": input,

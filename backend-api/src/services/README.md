@@ -543,7 +543,7 @@ append each call and its output, and repeat until the model answers with text. I
   characters, so a wrong answer can be traced to what the model asked for.
 - The tags in the prompt are JSON, and the prompt says tool output is data, so a song title or
   tag name cannot pass as an instruction.
-- The assistant uses `gpt-6-luna` at `medium` reasoning effort. Its tool loop carries encrypted
+- The assistant uses `gpt-6-luna` at `low` reasoning effort. Its tool loop carries encrypted
   reasoning alongside tool calls and results while an answer is in progress.
 - Only the last 30 messages are sent, each cut to 4000 characters.
 
