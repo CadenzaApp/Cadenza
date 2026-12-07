@@ -142,11 +142,9 @@ export function useSourcePlayback() {
 
 /** Distinct recently played song ids, newest counted play first. */
 export function useRecentSongPlays() {
-    return useAnalyticsData<{ song_id: string; played_at: string }[]>(
-        "/analytics/recent-song-plays",
-        {},
-        { save: true },
-    );
+    return useAnalyticsData<
+        { song_id: string; played_at: string; album_id?: string | null }[]
+    >("/analytics/recent-song-plays", {}, { save: true });
 }
 
 /**

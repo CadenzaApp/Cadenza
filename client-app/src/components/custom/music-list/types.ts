@@ -98,8 +98,8 @@ export type MusicListProps = {
     tracks: MusicItem[];
     isLoading: boolean;
     /**
-     * A song id (catalog, library, or plain) whose row shimmers the first time
-     * it is on screen, then never again.
+     * A song id (catalog, library, or plain) to scroll to once its row loads.
+     * The row shimmers while it is visible.
      */
     highlightTrackId?: string;
     /**

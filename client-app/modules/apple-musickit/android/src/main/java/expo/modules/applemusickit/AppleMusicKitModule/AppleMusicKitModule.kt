@@ -766,7 +766,7 @@ class AppleMusicKitModule : Module() {
         }.runOnQueue(apiScope)
         AsyncFunction("getLibraryAlbums") { options: Map<String, Int> ->
             return@AsyncFunction collectionResult(
-                makeApiRequest("/v1/me/library/albums?include=catalog&${pageQuery(options)}")
+                makeApiRequest("/v1/me/library/albums?include=catalog&extend=inFavorites&${pageQuery(options)}")
             )
         }.runOnQueue(apiScope)
         // include=catalog so a library artist arrives already carrying the
@@ -797,7 +797,9 @@ class AppleMusicKitModule : Module() {
                 "playlist" -> "library-playlists"
                 else -> throw Exception("Unknown collection kind: $kind")
             }
-            val include = if (kind == "album") "&include[library-albums]=catalog" else ""
+            val include = if (kind == "album") {
+                "&include[library-albums]=catalog&extend[library-albums]=inFavorites"
+            } else ""
             val response = makeApiRequest(
                 "/v1/me/library/search?term=${encode(term)}&types=$type$include&${pageQuery(options)}"
             )
@@ -1099,11 +1101,15 @@ class AppleMusicKitModule : Module() {
         if (!id.contains(".")) return id
 
         val encodedId = URLEncoder.encode(id, "UTF-8")
-        val response = makeApiRequest("/v1/me/library/$resourceKind/$encodedId")
+        val include = if (resourceKind == "albums") "?include=catalog" else ""
+        val response = makeApiRequest("/v1/me/library/$resourceKind/$encodedId$include")
         val resource = (response["data"] as? List<*>)?.firstOrNull() as? Map<*, *>
         val attributes = resource?.get("attributes") as? Map<*, *>
         val playParams = attributes?.get("playParams") as? Map<*, *>
-        return playParams?.get("catalogId")?.toString()
+        val relationships = resource?.get("relationships") as? Map<*, *>
+        val catalog = relationships?.get("catalog") as? Map<*, *>
+        val catalogItem = (catalog?.get("data") as? List<*>)?.firstOrNull() as? Map<*, *>
+        return (playParams?.get("catalogId") ?: catalogItem?.get("id"))?.toString()
             ?: throw Exception("No catalog ID is available for library $resourceKind $id.")
     }
 
@@ -1476,7 +1482,12 @@ class AppleMusicKitModule : Module() {
             type.contains("album") -> "album"
             else -> "song"
         }
-        val catalogId = (playParams?.get("catalogId") ?: playParams?.get("globalId"))?.toString()
+        val relationships = item["relationships"] as? Map<*, *>
+        val catalog = relationships?.get("catalog") as? Map<*, *>
+        val catalogItem = (catalog?.get("data") as? List<*>)?.firstOrNull() as? Map<*, *>
+        val catalogAttributes = catalogItem?.get("attributes") as? Map<*, *>
+        val relatedAlbumId = if (resourceKind == "album") catalogItem?.get("id") else null
+        val catalogId = (playParams?.get("catalogId") ?: playParams?.get("globalId") ?: relatedAlbumId)?.toString()
         val resourceId = item["id"]?.toString() ?: ""
         val playableId = catalogId ?: (item["id"]?.toString() ?: "")
         val playbackType = when (resourceKind) {
@@ -1496,6 +1507,9 @@ class AppleMusicKitModule : Module() {
         if (source == "library") result["libraryId"] = resourceId
         if (catalogId != null) result["catalogId"] = catalogId
         else if (source == "catalog") result["catalogId"] = resourceId
+        ((attributes?.get("inFavorites") ?: catalogAttributes?.get("inFavorites")) as? Boolean)?.let {
+            result["isFavorite"] = it
+        }
 
         val artworkObj = attributes?.get("artwork") as? Map<*, *>
         val artworkUrlTemplate = artworkObj?.get("url")?.toString()
@@ -1528,10 +1542,6 @@ class AppleMusicKitModule : Module() {
             result["previewUrl"] = previewUrl
         }
 
-        val relationships = item["relationships"] as? Map<*, *>
-        val catalog = relationships?.get("catalog") as? Map<*, *>
-        val catalogItem = (catalog?.get("data") as? List<*>)?.firstOrNull() as? Map<*, *>
-        val catalogAttributes = catalogItem?.get("attributes") as? Map<*, *>
         val releaseDateStr = (attributes?.get("releaseDate") ?: catalogAttributes?.get("releaseDate"))?.toString()
         if (releaseDateStr != null) {
             try {

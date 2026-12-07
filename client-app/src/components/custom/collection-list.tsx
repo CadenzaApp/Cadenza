@@ -7,6 +7,7 @@ import Animated from "react-native-reanimated";
 import { usePrefetchCollectionSongs } from "@/lib/musickit-hooks";
 
 import { MusicListItemSkeleton } from "@/components/custom/music-list/music-list-item";
+import { PlaybackRecencyArtwork } from "@/components/custom/playback-recency-badge";
 import { ZoomTile } from "@/components/custom/zoom-tile";
 import { RemoteArtwork } from "@/components/ui/remote-artwork";
 import { Text } from "@/components/ui/text";
@@ -134,6 +135,8 @@ export function CollectionListItem({
 }) {
     const { colors } = useTheme();
     const prefetch = usePrefetchCollectionSongs();
+    const isFavorite =
+        collection.resourceKind === "album" && collection.isFavorite === true;
     // Playlists carry a curator in artistName and often no one at all.
     const subtitle =
         collection.resourceKind === "playlist"
@@ -147,7 +150,7 @@ export function CollectionListItem({
         <ZoomTile
             href={onSelect ? null : collectionRoute(collection)}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${collection.title}`}
+            accessibilityLabel={`Open ${collection.title}${isFavorite ? ", favorited" : ""}`}
             // the songs start loading as the finger lands, not after the open
             onPressIn={() => {
                 if (!onSelect) prefetch(collection);
@@ -155,7 +158,12 @@ export function CollectionListItem({
             onPress={() => onSelect?.(collection)}
             className="relative flex-row items-center px-6 py-3 active:opacity-80"
             artwork={
-                <View collapsable={false} className="mr-3 h-14 w-14 shrink-0">
+                <PlaybackRecencyArtwork
+                    collapsable={false}
+                    className="mr-3 h-14 w-14 shrink-0"
+                    isFavorite={isFavorite}
+                    corners="sm"
+                >
                     <RemoteArtwork
                         url={collection.artworkUrl}
                         className="h-full w-full rounded"
@@ -171,7 +179,7 @@ export function CollectionListItem({
                             />
                         }
                     />
-                </View>
+                </PlaybackRecencyArtwork>
             }
         >
             <View className="absolute bottom-0 left-6 right-6 border-b border-border" />

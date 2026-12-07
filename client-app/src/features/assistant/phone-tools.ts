@@ -15,7 +15,11 @@ import { readAppleMusic } from "@/lib/apple-music-read";
 import { useListeningEvents } from "@/lib/listening-events";
 import { logHandledError } from "@/lib/log";
 import { collectionRoute } from "@/lib/music-routes";
-import { usePlaylistMutations, useTrackLookup } from "@/lib/musickit-hooks";
+import {
+    useCollectionFavoriteWriter,
+    usePlaylistMutations,
+    useTrackLookup,
+} from "@/lib/musickit-hooks";
 import { useOpenScreen } from "@/lib/open-screen";
 import { usePlaybackCommands } from "@/lib/playback";
 
@@ -136,6 +140,7 @@ export function usePhoneTools() {
     const navigation = useNavigationContainerRef();
     const { recordEvent } = useListeningEvents();
     const { createPlaylist, addSongsToPlaylist } = usePlaylistMutations();
+    const writeCollectionFavorite = useCollectionFavoriteWriter();
     const { mutate } = useSWRConfig();
     const { account } = useAccount();
     const accountId = account?.id ?? null;
@@ -442,25 +447,13 @@ export function usePhoneTools() {
                     case "favorite_collection": {
                         const id = stringOf(args.id);
                         if (!id) return { error: "id is required." };
-                        const apiKind =
-                            args.kind === "album" ? "albums" : "playlists";
+                        const kind =
+                            args.kind === "album" ? "album" : "playlist";
                         const favorite = args.favorite !== false;
-                        const status =
-                            await MusicKit.setCollectionFavoriteStatus(
-                                apiKind,
-                                id,
-                                favorite,
-                            );
-                        // the heart on the album or playlist page reads this cache
-                        void mutate(
-                            (key) =>
-                                Array.isArray(key) &&
-                                key[0] ===
-                                    "MusicKit.getCollectionFavoriteStatus" &&
-                                key[2] === apiKind &&
-                                key[3] === id,
-                            status,
-                            { revalidate: false },
+                        const status = await writeCollectionFavorite(
+                            kind,
+                            id,
+                            favorite,
                         );
                         return {
                             kind: args.kind,
@@ -564,6 +557,7 @@ export function usePhoneTools() {
             recordEvent,
             router,
             songsOf,
+            writeCollectionFavorite,
         ],
     );
 }

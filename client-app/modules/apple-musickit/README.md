@@ -298,6 +298,10 @@ never published to the catalog has no catalog id to resolve to; both platforms
 throw `ERR_CATALOG_ID_UNAVAILABLE` in that case, and the client treats it as
 "favorite unavailable" rather than a hard failure.
 
+Library album pages and album search request `inFavorites` and expose it as
+`MusicItem.isFavorite`. Their catalog relationship supplies `catalogId` when
+Apple leaves it out of the library album's play parameters.
+
 `getCollectionInfo` did not exist before the options-menu rework: the
 collection screen previously only ever fetched a collection's songs, never the
 collection itself. It follows `getSongInfo`'s shape (library/catalog split,

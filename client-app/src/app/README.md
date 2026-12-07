@@ -272,8 +272,8 @@ Artist and album links in the now playing sheet close it and push in the tab und
 
 Go to Album opens the full catalog album through `useAlbumRouteForTrack`, since a library album
 holds only the songs the user added. Its `fallbackId` is the library album, shown when the full one
-fails or is empty. Its `highlight` param names the song it came from, and that row shimmers once,
-the first time it is on screen.
+fails or is empty. Its `highlight` param scrolls to the song once its row loads. The row
+shimmers while visible, or keeps a steady highlight with Reduce Motion enabled.
 
 ## Connects to
 

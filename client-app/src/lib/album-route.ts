@@ -10,11 +10,18 @@ import { useSongInfo } from "./musickit-hooks";
  * A library song's `albumID` is the library album, which holds only the songs
  * the user added. So for one, the catalog song is looked up and its album used
  * instead. A song with no catalog entry (an upload) keeps its library album.
+ * A known catalog album from playback history can supply the route directly.
  */
-export function useAlbumRouteForTrack(track: MusicItem | null | undefined) {
-    const ownAlbumId = track?.albumID;
+export function useAlbumRouteForTrack(
+    track: MusicItem | null | undefined,
+    knownAlbumId?: string,
+) {
+    const albumId =
+        knownAlbumId && !isLibraryId(knownAlbumId)
+            ? knownAlbumId
+            : (track?.albumID ?? knownAlbumId);
     const catalogSongId =
-        track && (!ownAlbumId || isLibraryId(ownAlbumId))
+        track && (!albumId || isLibraryId(albumId))
             ? track.catalogId
             : undefined;
     const songIds = useMemo(
@@ -26,10 +33,8 @@ export function useAlbumRouteForTrack(track: MusicItem | null | undefined) {
 
     const albumRoute = useMemo(
         () =>
-            track
-                ? albumRouteForTrack(track, catalogAlbumId ?? ownAlbumId)
-                : null,
-        [catalogAlbumId, ownAlbumId, track],
+            track ? albumRouteForTrack(track, catalogAlbumId ?? albumId) : null,
+        [albumId, catalogAlbumId, track],
     );
     return {
         albumRoute,

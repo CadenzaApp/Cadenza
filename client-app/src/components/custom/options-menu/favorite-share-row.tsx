@@ -13,6 +13,7 @@ export function FavoriteShareRow<T>({
     target,
     isFavorite,
     onToggleFavorite,
+    favoriteLabel,
     favoriteBusy = false,
     favoriteDisabled = false,
     onShare,
@@ -21,6 +22,7 @@ export function FavoriteShareRow<T>({
     target: T;
     isFavorite: boolean;
     onToggleFavorite: () => void;
+    favoriteLabel?: string;
     favoriteBusy?: boolean;
     favoriteDisabled?: boolean;
     onShare: () => void;
@@ -28,7 +30,7 @@ export function FavoriteShareRow<T>({
 }) {
     const favoriteAction: MusicListAction<T> = {
         id: "favorite",
-        label: isFavorite ? "Favorited" : "Favorite",
+        label: favoriteLabel ?? (isFavorite ? "Favorited" : "Favorite"),
         icon: isFavorite ? "star" : "star-outline",
         onPress: onToggleFavorite,
     };

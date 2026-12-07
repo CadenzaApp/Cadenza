@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { MusicItem } from "@apple-musickit";
 import { FlashList } from "@shopify/flash-list";
+import { useIsFocused } from "expo-router/react-navigation";
 import {
     ScrollView,
     View,
@@ -29,12 +30,14 @@ import Animated, {
     runOnJS,
     useAnimatedStyle,
     useComposedEventHandler,
+    useReducedMotion,
     useSharedValue,
     withTiming,
 } from "react-native-reanimated";
 
 import { Text } from "@/components/ui/text";
 import { SongOptionsMenu } from "@/components/custom/options-menu/song-options-menu";
+import { logHandledError } from "@/lib/log";
 import { usePlayFromList } from "@/lib/play-from-list";
 import { useScreenOverlayInsets } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
@@ -142,7 +145,7 @@ const CONTENT_FILL = {
     bottom: 0,
     left: 0,
 } as const;
-// mostly on screen and held there, so a row flung past does not use it up
+// Mostly on screen and held there, so a row flung past does not shimmer.
 const HIGHLIGHT_VIEWABILITY = {
     itemVisiblePercentThreshold: 80,
     minimumViewTime: 250,
@@ -162,8 +165,6 @@ const NO_SONG_IDS: readonly string[] = [];
 function songIdOf(track: MusicItem) {
     return track.catalogId ?? track.id;
 }
-
-type HighlightPhase = "waiting" | "playing" | "done";
 
 export function MusicList({
     tracks: givenTracks,
@@ -457,11 +458,13 @@ export function MusicList({
             ? listBottomInset
             : Math.max(40, playerBottomInset + 12);
     const contentBottomInset = bottomOverlayInset + bottomRowSpacer;
-    // the highlighted row plays once it is really on screen, which may be
-    // after a scroll, and once it has played it is done for good
-    const [highlightPhase, setHighlightPhase] = useState<HighlightPhase>(
-        highlightTrackId ? "waiting" : "done",
+    const focused = useIsFocused();
+    const reduceMotion = useReducedMotion();
+    const [listReady, setListReady] = useState(false);
+    const [visibleHighlight, setVisibleHighlight] = useState<string | null>(
+        null,
     );
+    const jumpedToTrack = useRef<string | undefined>(undefined);
     const isHighlighted = useCallback(
         (track: (typeof tracks)[number]) =>
             highlightTrackId != null &&
@@ -470,8 +473,54 @@ export function MusicList({
             ),
         [highlightTrackId],
     );
-    // FlatList errors if this changes after mount. it only follows the
-    // highlight, which is fixed for a screen
+    const highlightedRowIndex = useMemo(
+        () =>
+            highlightTrackId === undefined
+                ? -1
+                : rows.findIndex(
+                      (row) => row.type === "track" && isHighlighted(row.track),
+                  ),
+        [highlightTrackId, isHighlighted, rows],
+    );
+    const onListLoad = useCallback(() => setListReady(true), []);
+    useEffect(() => {
+        if (
+            !focused ||
+            !listReady ||
+            !highlightTrackId ||
+            highlightedRowIndex < 0 ||
+            jumpedToTrack.current === highlightTrackId
+        )
+            return;
+        // The linked song may be on a later page. Wait for its row to reach
+        // FlashList, then let FlashList account for the header and row heights.
+        const frame = requestAnimationFrame(() => {
+            const list = scroll.ref.current;
+            if (!list) return;
+            jumpedToTrack.current = highlightTrackId;
+            void list
+                .scrollToIndex({
+                    index: highlightedRowIndex,
+                    viewPosition: 0.5,
+                    animated: !reduceMotion,
+                })
+                .catch((error) => {
+                    logHandledError(
+                        "Unable to scroll to the highlighted song",
+                        error,
+                    );
+                });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [
+        focused,
+        highlightTrackId,
+        highlightedRowIndex,
+        listReady,
+        reduceMotion,
+        scroll.ref,
+    ]);
+
     const onViewableItemsChanged = useCallback(
         ({ viewableItems }: { viewableItems: ViewToken[] }) => {
             const seen = viewableItems.some((token) => {
@@ -482,25 +531,24 @@ export function MusicList({
                     isHighlighted(row.track)
                 );
             });
-            if (!seen) return;
-            setHighlightPhase((phase) =>
-                phase === "waiting" ? "playing" : phase,
-            );
+            setVisibleHighlight(seen ? (highlightTrackId ?? null) : null);
         },
-        [isHighlighted],
+        [highlightTrackId, isHighlighted],
     );
-    const finishHighlight = useCallback(() => setHighlightPhase("done"), []);
+    const showHighlight = focused && visibleHighlight === highlightTrackId;
     const listExtraData = useMemo(
         () => ({
             isCompact,
             densityTransitionRevision,
             densityRevealActive,
             selectedIds: selection.selectedIds,
-            highlightPhase,
+            showHighlight,
+            highlightTrackId,
         }),
         [
             densityRevealActive,
-            highlightPhase,
+            showHighlight,
+            highlightTrackId,
             densityTransitionRevision,
             isCompact,
             selection.selectedIds,
@@ -758,10 +806,10 @@ export function MusicList({
                                             onPress={handleTrackPress}
                                             onOpenMenu={setMenuTrack}
                                         />
-                                        {highlightPhase === "playing" &&
+                                        {showHighlight &&
                                         isHighlighted(item) ? (
                                             <MusicListRowShimmer
-                                                onDone={finishHighlight}
+                                                reduceMotion={reduceMotion}
                                             />
                                         ) : null}
                                     </Animated.View>
@@ -817,6 +865,7 @@ export function MusicList({
                                 </>
                             }
                             onContentSizeChange={onContentSizeChange}
+                            onLoad={highlightTrackId ? onListLoad : undefined}
                             removeClippedSubviews={removeClippedSubviews}
                             onScroll={composedOnScroll}
                             onEndReached={handleEndReached}

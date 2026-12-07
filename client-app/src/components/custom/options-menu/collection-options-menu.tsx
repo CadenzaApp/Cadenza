@@ -49,6 +49,8 @@ export function CollectionOptionsMenu({
     const { addToQueue, playNext } = usePlaybackCommands();
 
     const isFavorite = favoriteStatus?.isFavorite ?? false;
+    const favoriteLabel =
+        kind === "album" ? (isFavorite ? "Unfavorite" : "Favorite") : undefined;
     const canFavorite = useMusicAccess().can("favorites");
     const { showToast } = useToast();
     const title = kind === "playlist" ? "Playlist options" : "Album options";
@@ -92,6 +94,7 @@ export function CollectionOptionsMenu({
                 <FavoriteShareRow
                     target={tracks}
                     isFavorite={false}
+                    favoriteLabel={favoriteLabel}
                     onToggleFavorite={() => undefined}
                     favoriteDisabled
                     onShare={() =>
@@ -103,6 +106,7 @@ export function CollectionOptionsMenu({
                 <FavoriteShareRow
                     target={tracks}
                     isFavorite={isFavorite}
+                    favoriteLabel={favoriteLabel}
                     onToggleFavorite={() => void handleFavoriteToggle()}
                     favoriteBusy={favoriteStatusLoading || isUpdatingFavorite}
                     // favorites live in the Apple Music library

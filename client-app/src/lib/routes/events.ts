@@ -44,6 +44,17 @@ export function useRecordEvents() {
             const played = events.some(
                 (event) => event.type === "play_counted",
             );
+            if (
+                events.some(
+                    (event) =>
+                        event.type === "skip" &&
+                        typeof event.payload.position_ms === "number" &&
+                        event.payload.position_ms < 10_000,
+                ) &&
+                !played
+            ) {
+                analytics.push({ path: "/analytics/recent-song-plays" });
+            }
             const favorited = events.some(
                 (event) =>
                     event.type === "song_favorited" ||

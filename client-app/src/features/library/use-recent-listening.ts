@@ -4,7 +4,7 @@ import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useMemo, useState } from "react";
 
 import { dimensionByName } from "@/features/analytics/dimensions";
-import { collectionRoute } from "@/lib/music-routes";
+import { albumRouteForTrack, collectionRoute } from "@/lib/music-routes";
 import {
     indexTracksById,
     useCollectionsInfo,
@@ -19,12 +19,15 @@ import {
     savedQuerySourceKey,
     useSavedQueries,
 } from "@/lib/routes/saved-queries";
+import {
+    groupRecentSongs,
+    selectRecentListening,
+} from "./recent-listening-selection";
 
-const SOURCE_LIMIT = 4;
-const SOURCE_WINDOW_MS = 10 * 24 * 60 * 60 * 1000;
+const SOURCE_LIMIT = 5;
 
 export type RecentListeningItem = { playedAt: number } & (
-    | { kind: "song"; track: MusicItem }
+    | { kind: "song"; track: MusicItem; albumId?: string }
     | {
           kind: "playlist" | "shared_playlist" | "query" | "album";
           key: string;
@@ -32,6 +35,8 @@ export type RecentListeningItem = { playedAt: number } & (
           artworkUrl?: string;
           subtitle?: string;
           href: Href;
+          collectionId?: string;
+          isFavorite?: boolean;
       }
 );
 
@@ -56,16 +61,12 @@ export function useRecentListening() {
                 [savedQuerySourceKey(saved, true), saved] as const,
             ]),
         );
-        const cutoff = now - SOURCE_WINDOW_MS;
         const recent = (sourcesRead.data ?? [])
             .map((play) => ({ play, timestamp: Date.parse(play.played_at) }))
-            .filter(
-                ({ play, timestamp }) =>
-                    play.kind !== "artist" && timestamp >= cutoff,
-            )
+            .filter(({ timestamp }) => Number.isFinite(timestamp))
             .sort((a, b) => b.timestamp - a.timestamp);
-        const openable = recent.flatMap(({ play }) => {
-            if (play.kind === "artist") return [];
+        const openable = recent.flatMap(({ play, timestamp }) => {
+            if (play.kind === "artist" || play.kind === "album") return [];
             const query =
                 play.kind === "query" ? decodeQuerySource(play.id) : null;
             const queryKey = query
@@ -79,13 +80,24 @@ export function useRecentListening() {
                 label: play.name ?? null,
                 sub_label: null,
             });
-            return href ? [{ play, kind: play.kind, key, saved, href }] : [];
+            return href
+                ? [
+                      {
+                          play,
+                          kind: play.kind,
+                          key,
+                          saved,
+                          href,
+                          playedAt: timestamp,
+                      },
+                  ]
+                : [];
         });
         return uniqueBy(openable, (source) => source.key).slice(
             0,
             SOURCE_LIMIT,
         );
-    }, [now, savedQueries, sourcesRead.data]);
+    }, [savedQueries, sourcesRead.data]);
 
     const songIds = useMemo(
         () => songsRead.data?.map((play) => play.song_id) ?? [],
@@ -111,84 +123,93 @@ export function useRecentListening() {
     );
     const { tracks, tracksLoading, tracksErr } = useTracksForSongIds(lookupIds);
     const { collections } = useCollectionsInfo("playlist", playlistIds);
-    const albumIds = useMemo(
-        () =>
-            sources.flatMap(({ play }) =>
-                play.kind === "album" ? [play.id] : [],
-            ),
-        [sources],
-    );
-    const { collections: albums } = useCollectionsInfo("album", albumIds);
-    const items = useMemo<RecentListeningItem[]>(() => {
-        const tracksById = indexTracksById(tracks);
-        const playlistsById = indexTracksById(collections);
-        const albumsById = indexTracksById(albums);
-        const songCount = sources.length < SOURCE_LIMIT ? 5 : 3;
+    const tracksById = useMemo(() => indexTracksById(tracks), [tracks]);
+    const recentSongs = useMemo(() => {
         const recentTracks = (songsRead.data ?? []).flatMap((play) => {
             const track = tracksById.get(play.song_id);
-            return track
+            const playedAt = Date.parse(play.played_at);
+            return track && Number.isFinite(playedAt)
                 ? [
                       {
                           kind: "song" as const,
                           track,
-                          playedAt: Date.parse(play.played_at),
+                          playedAt,
+                          albumId: play.album_id ?? track.albumID,
                       },
                   ]
                 : [];
         });
-        const songs = uniqueBy(recentTracks, ({ track }) =>
-            trackIdentityKeys(track),
+        return groupRecentSongs(
+            uniqueBy(recentTracks, ({ track }) => trackIdentityKeys(track)),
         );
-        const lists = sources.map(({ play, kind, key, saved, href }) => {
-            const album =
-                kind === "album" ? albumsById.get(play.id) : undefined;
-            const playlist =
-                play.kind === "playlist"
-                    ? playlistsById.get(play.id)
+    }, [songsRead.data, tracksById]);
+    const albumIds = useMemo(
+        () => [...recentSongs.albums.keys()],
+        [recentSongs],
+    );
+    const { collections: albums } = useCollectionsInfo("album", albumIds);
+    const items = useMemo<RecentListeningItem[]>(() => {
+        const playlistsById = indexTracksById(collections);
+        const albumsById = indexTracksById(albums);
+        const lists: Exclude<RecentListeningItem, { kind: "song" }>[] =
+            sources.map(({ play, kind, key, saved, href, playedAt }) => {
+                const playlist =
+                    play.kind === "playlist"
+                        ? playlistsById.get(play.id)
+                        : undefined;
+                const sample = play.sample_song_id
+                    ? tracksById.get(play.sample_song_id)
                     : undefined;
-            const collection = album ?? playlist;
-            const sample = play.sample_song_id
-                ? tracksById.get(play.sample_song_id)
-                : undefined;
-            return {
-                kind,
-                playedAt: Date.parse(play.played_at),
-                key,
-                title:
-                    album?.title ??
-                    playlist?.title ??
-                    saved?.name ??
-                    play.name ??
-                    (kind === "album"
-                        ? (sample?.albumName ?? "Album")
-                        : kind === "query"
-                          ? "Query"
-                          : "Playlist"),
-                subtitle:
-                    kind === "album"
-                        ? albumArtistAndYear(
-                              album?.artistName ?? sample?.artistName,
-                              album?.releaseDate ?? sample?.releaseDate,
-                          )
-                        : undefined,
+                return {
+                    kind,
+                    playedAt,
+                    key,
+                    collectionId:
+                        kind === "playlist"
+                            ? (playlist?.libraryId ?? play.id)
+                            : undefined,
+                    isFavorite: saved?.favorite,
+                    title:
+                        playlist?.title ??
+                        saved?.name ??
+                        play.name ??
+                        (kind === "query" ? "Query" : "Playlist"),
+                    artworkUrl:
+                        playlist?.artworkUrl ??
+                        saved?.artwork_urls[0] ??
+                        sample?.artworkUrl,
+                    href: playlist
+                        ? collectionRoute(playlist)
+                        : saved
+                          ? savedQueryResultsHref(saved)
+                          : href,
+                };
+            });
+        for (const [id, { track, playedAt }] of recentSongs.albums) {
+            const album = albumsById.get(id);
+            const href = album
+                ? collectionRoute(album)
+                : albumRouteForTrack(track, id);
+            if (!href) continue;
+            lists.push({
+                kind: "album",
+                key: `album:${id}`,
+                collectionId: album?.catalogId ?? id,
+                playedAt,
+                title: album?.title ?? track.albumName ?? "Album",
+                subtitle: albumArtistAndYear(
+                    album?.artistName ?? track.artistName,
+                    album?.releaseDate ?? track.releaseDate,
+                ),
                 artworkUrl:
                     album?.artworkUrl ??
-                    playlist?.artworkUrl ??
-                    saved?.artwork_urls[0] ??
-                    sample?.artworkUrl,
-                href: collection
-                    ? collectionRoute(collection)
-                    : saved
-                      ? savedQueryResultsHref(saved)
-                      : href,
-            };
-        });
-        return [
-            ...songs.slice(0, songCount),
-            ...lists,
-            ...songs.slice(songCount, 10 - lists.length),
-        ];
-    }, [albums, collections, songsRead.data, sources, tracks]);
+                    track.artworkUrl ??
+                    track.artworkUrlLarge,
+                href,
+            });
+        }
+        return selectRecentListening(recentSongs.songs, lists);
+    }, [albums, collections, recentSongs, sources, tracksById]);
 
     return {
         items,

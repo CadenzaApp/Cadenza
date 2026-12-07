@@ -1783,21 +1783,66 @@ function collectionFavoriteKind(
     return kind === "album" ? "albums" : "playlists";
 }
 
+function collectionFavoriteKey(
+    sessionRevision: number,
+    kind: CollectionFavoriteKind,
+    collectionId: string,
+) {
+    return [
+        "MusicKit.getCollectionFavoriteStatus",
+        sessionRevision,
+        kind,
+        collectionId,
+    ] as const;
+}
+
+export function useCollectionFavoriteWriter() {
+    const { refreshLibrary, sessionRevision } = useAppleMusic();
+    const { mutate } = useSWRConfig();
+    return useCallback(
+        async (
+            kind: LibraryCollectionKind,
+            collectionId: string,
+            isFavorite: boolean,
+        ) => {
+            const apiKind = collectionFavoriteKind(kind);
+            const status = await mutate<FavoriteStatus>(
+                collectionFavoriteKey(sessionRevision, apiKind, collectionId),
+                MusicKit.setCollectionFavoriteStatus(
+                    apiKind,
+                    collectionId,
+                    isFavorite,
+                ),
+                {
+                    optimisticData: { isFavorite },
+                    rollbackOnError: true,
+                    populateCache: true,
+                    revalidate: false,
+                },
+            );
+            if (!status) {
+                throw new Error(
+                    "Apple Music did not return a favorite status.",
+                );
+            }
+            if (kind === "album") refreshLibrary();
+            return status;
+        },
+        [mutate, refreshLibrary, sessionRevision],
+    );
+}
+
 /** Returns and updates the cached favorite status for one album or playlist. */
 export function useCollectionFavoriteStatus(
     kind: LibraryCollectionKind,
     collectionId?: string,
 ) {
     const { isConnected, isInitializing, sessionRevision } = useAppleMusic();
+    const writeFavorite = useCollectionFavoriteWriter();
     const apiKind = collectionFavoriteKind(kind);
     const key =
         isConnected && collectionId
-            ? ([
-                  "MusicKit.getCollectionFavoriteStatus",
-                  sessionRevision,
-                  apiKind,
-                  collectionId,
-              ] as const)
+            ? collectionFavoriteKey(sessionRevision, apiKind, collectionId)
             : null;
     const x = useSWR<FavoriteStatus>(key, () =>
         read(() =>
@@ -1810,21 +1855,7 @@ export function useCollectionFavoriteStatus(
     ): Promise<FavoriteStatus> {
         if (!collectionId) throw new Error("A collection ID is required.");
 
-        const update = MusicKit.setCollectionFavoriteStatus(
-            apiKind,
-            collectionId,
-            isFavorite,
-        );
-        const nextStatus = await x.mutate(update, {
-            optimisticData: { isFavorite },
-            rollbackOnError: true,
-            populateCache: true,
-            revalidate: false,
-        });
-        if (!nextStatus) {
-            throw new Error("Apple Music did not return a favorite status.");
-        }
-        return nextStatus;
+        return writeFavorite(kind, collectionId, isFavorite);
     }
 
     return {

@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import { RemoteArtwork } from "@/components/ui/remote-artwork";
 import { PlaybackRecencyArtwork } from "@/components/custom/playback-recency-badge";
 import { Text } from "@/components/ui/text";
+import { useCollectionFavoriteStatus } from "@/lib/musickit-hooks";
 import { cn } from "@/lib/utils";
 
 import { Initials } from "../social/MemberRow";
@@ -32,6 +33,8 @@ export function ShelfTile({
     art,
     showTitle = true,
     recencyLabel,
+    favoriteCollection,
+    isFavorite: savedFavorite,
 }: {
     row: ShelfTileRow;
     width: number;
@@ -41,13 +44,21 @@ export function ShelfTile({
     /** Off when `art` already says what the tile is. */
     showTitle?: boolean;
     recencyLabel?: string;
+    favoriteCollection?: { kind: "album" | "playlist"; id: string };
+    isFavorite?: boolean;
 }) {
+    const { favoriteStatus } = useCollectionFavoriteStatus(
+        favoriteCollection?.kind ?? "album",
+        favoriteCollection?.id,
+    );
+    const isFavorite = favoriteStatus?.isFavorite ?? savedFavorite;
     const plays =
         row.plays === undefined ? null : `${formatCount(row.plays)} plays`;
     const content = (
         <View className="gap-2">
             <PlaybackRecencyArtwork
                 label={recencyLabel}
+                isFavorite={isFavorite}
                 corners="xl"
                 style={{ width, height: width }}
             >
@@ -112,6 +123,7 @@ export function ShelfTile({
                     : `${row.rank}. ${row.title}`,
                 row.subtitle,
                 recencyLabel,
+                isFavorite ? "Favorited" : undefined,
                 plays,
             ]
                 .filter(Boolean)
