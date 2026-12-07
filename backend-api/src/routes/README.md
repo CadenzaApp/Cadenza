@@ -470,7 +470,7 @@ api as JSON should have a type here rather than serializing an entity model dire
 - `tags.rs::get_songs_with_user_tag_handler` exists but is not routed anywhere. Dead code. The
   same data comes back from `GET /tags?tag_id=N`.
 - `GET /tags/suggest` uses `requested_tag_count` as a **required** query param, not optional, so
-  a request without it is a 422. The service clamps it to at most 20.
+  a request without it is a 422. The service clamps it to at most 21.
 - Anything that reaches the tag generator can come back 429 `TagGenerationRateLimited` when
   OpenAI turns the request away: `GET /tags/suggest`, and the two default tag reads that generate
   on a miss. Nothing retries for the caller, so the client has to.
