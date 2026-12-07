@@ -99,7 +99,7 @@ string.
 
 `TagGenerationService` is a newtype over `Arc<Box<dyn TagGenerator>>`, so it is `Clone` and lives
 in `AppState`. It does two things on top of the trait: clamps `requested_tag_count` to
-`DEFAULT_REQUESTED_TAG_COUNT` (8) when `None` and `MAX_REQUESTED_TAG_COUNT` (21) as a ceiling,
+`DEFAULT_REQUESTED_TAG_COUNT` (7) when `None` and `MAX_REQUESTED_TAG_COUNT` (21) as a ceiling,
 and converts the generator's error into a `CadenzaError`.
 
 Input is a list of song descriptions, output is a list of tag lists in the same order. It is

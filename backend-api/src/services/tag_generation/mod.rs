@@ -15,7 +15,7 @@ pub struct TagSpecs {
     pub color: String,
 }
 
-const DEFAULT_REQUESTED_TAG_COUNT: usize = 8;
+const DEFAULT_REQUESTED_TAG_COUNT: usize = 7;
 const MAX_REQUESTED_TAG_COUNT: usize = 21;
 
 /// the most bytes of song descriptions a [`TagGenerator`] is given in one call
