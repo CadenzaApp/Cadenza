@@ -41,7 +41,7 @@ Tap elsewhere to cancel. Tap a basic query tag to remove it; value tags open an 
 New value tags enter the query only after Apply. Text predicates render quoted values.
 The keyboard-aware glass popup keeps value operators beside the input and valueless operators below.
 
-The palette has one neutral filled search field styled like the condition operator controls that fills the heading row to the side padding, and basic, suggested, advanced, and metadata sections.
+The palette has one neutral filled search field styled like the condition operator controls that fills the heading row to the side padding. Its sections cover basic, suggested, advanced, metadata, and activity tags. Show activity tags in query settings adds listening and library fields such as First Played, Last Played, and My Plays.
 Optional sections have compact headings and rules. Owned tags show applied-song counts;
 query pills omit counts. Your tags and Search scroll with the tags; the resize handle stays fixed.
 Memoized sections/cells and symmetric padded pill touch areas keep interaction costs bounded.

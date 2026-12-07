@@ -13,7 +13,7 @@ use std::env;
 use std::time::Duration;
 use uuid::Uuid;
 
-const OPENAI_MODEL: &str = "gpt-4o-mini";
+const OPENAI_MODEL: &str = "gpt-6-luna";
 const TAG_GENERATION_SYSTEM_PROMPT: &str = r#"Recommend the most important and relevant tags to describe each song's defining qualities and genres to someone who may never have heard it before, as if you had only a handful of descriptors and they were relying on you for an accurate description. Lean on Apple Music genres as a valuable clue when available; always try to have one or more of the tags describe it's genre. Make one tag a release-decade tag such as 50s, 60s, 70s, 80s, 90s, 2000s, or 2010s when the song was released in one of those decades. Strongly prefer single-word names; use two hyphenated words when valuable (e.g. soft-rock). No other non-alphanumerical characters. Generate `requested_tag_count` tags per song, each with a six-digit `#RRGGBB` color. Return one entry per song and copy its entire description exactly into `song`."#;
 
 /// Curated colors in hue order, followed by brown and gray. Each has at least
@@ -45,6 +45,7 @@ fn get_tag_generation_req_body(song_descs: &[String], requested_tag_count: usize
 
     json!({
         "model": OPENAI_MODEL,
+        "reasoning": { "effort": "none" },
         "max_output_tokens": 4096,
         "input": [
             {

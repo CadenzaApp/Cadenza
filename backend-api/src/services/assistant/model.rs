@@ -13,7 +13,7 @@ use crate::services::openai::{OPENAI_HTTP_TIMEOUT_SECS, OPENAI_RESPONSES_URL, ra
 
 /// The assistant's own model, separate from tag generation's, so either can
 /// change without the other.
-const ASSISTANT_MODEL: &str = "gpt-4o-mini";
+const ASSISTANT_MODEL: &str = "gpt-6-luna";
 
 /// One reply from the model: text, tool calls, or both.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -22,6 +22,8 @@ pub struct ModelTurn {
     pub text: Option<String>,
     /// The tools the model asked for, in order.
     pub calls: Vec<FunctionCall>,
+    /// Encrypted reasoning to replay along with the tool results.
+    pub reasoning: Vec<Value>,
 }
 
 /// A tool call the model asked for.
@@ -87,6 +89,8 @@ impl AssistantModel for OpenAiAssistantModel {
     ) -> Result<ModelTurn, CadenzaError> {
         let body = json!({
             "model": ASSISTANT_MODEL,
+            "reasoning": { "effort": "medium" },
+            "include": ["reasoning.encrypted_content"],
             "instructions": instructions,
             "input": input,
             "tools": tools,
@@ -166,7 +170,10 @@ enum OutputItem {
         name: String,
         arguments: String,
     },
-    /// Reasoning and anything else the assistant does not read.
+    Reasoning {
+        id: String,
+        encrypted_content: Option<String>,
+    },
     #[serde(other)]
     Other,
 }
@@ -185,6 +192,7 @@ impl ResponsesApiResponse {
     fn into_turn(self) -> ModelTurn {
         let mut text = String::new();
         let mut calls = Vec::new();
+        let mut reasoning = Vec::new();
         for item in self.output {
             match item {
                 OutputItem::Message { content } => {
@@ -203,13 +211,23 @@ impl ResponsesApiResponse {
                     name,
                     arguments,
                 }),
-                OutputItem::Other => {}
+                OutputItem::Reasoning {
+                    id,
+                    encrypted_content: Some(encrypted_content),
+                } => reasoning.push(json!({
+                    "type": "reasoning",
+                    "id": id,
+                    "summary": [],
+                    "encrypted_content": encrypted_content,
+                })),
+                OutputItem::Reasoning { .. } | OutputItem::Other => {}
             }
         }
         let text = text.trim();
         ModelTurn {
             text: (!text.is_empty()).then(|| text.to_owned()),
             calls,
+            reasoning,
         }
     }
 }
@@ -222,7 +240,7 @@ mod tests {
     fn reads_text_and_tool_calls_out_of_a_response() {
         let response: ResponsesApiResponse = serde_json::from_value(json!({
             "output": [
-                { "type": "reasoning", "id": "rs_1", "summary": [] },
+                { "type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "opaque" },
                 {
                     "type": "function_call",
                     "id": "fc_1",
@@ -251,6 +269,12 @@ mod tests {
                     name: "list_tags".into(),
                     arguments: "{}".into(),
                 }],
+                reasoning: vec![json!({
+                    "type": "reasoning",
+                    "id": "rs_1",
+                    "summary": [],
+                    "encrypted_content": "opaque",
+                })],
             }
         );
     }

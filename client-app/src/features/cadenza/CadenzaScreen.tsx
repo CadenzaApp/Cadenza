@@ -115,6 +115,7 @@ export function CadenzaScreen() {
         showUndoRedo,
         showAdvancedTags,
         showMetadataTags,
+        showActivityTags,
     } = settings;
     const [settingsOpen, setSettingsOpen] = useState(false);
     const queryTags = useMemo(
@@ -466,6 +467,11 @@ export function CadenzaScreen() {
                             showVennDiagrams={showVennDiagrams}
                             showAdvancedTags={showAdvancedTags}
                             showMetadataTags={showMetadataTags}
+                            activityTags={
+                                showActivityTags
+                                    ? (activityTags ?? EMPTY_TAGS)
+                                    : EMPTY_TAGS
+                            }
                             tags={userTags ?? []}
                             tagMetadata={userTagsMeta}
                             conditions={conditions}

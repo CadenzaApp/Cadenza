@@ -52,6 +52,12 @@ const SETTING_ROWS: {
         help: "Show song fields such as title, artist, release date, and duration in the Simple tag palette. Existing query filters stay in place when this is off.",
         accessibilityLabel: "Show metadata tags in tag palette",
     },
+    {
+        key: "showActivityTags",
+        label: "Show activity tags",
+        help: "Show tags such as First Played, Last Played, and My Plays in the Simple tag palette. Existing query filters stay in place when this is off.",
+        accessibilityLabel: "Show activity tags in tag palette",
+    },
 ];
 
 export function QuerySettingsDialog({
