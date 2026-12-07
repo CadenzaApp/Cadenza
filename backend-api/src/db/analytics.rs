@@ -75,30 +75,60 @@ pub async fn get_last_source_plays(
     .await?)
 }
 
-/// Most recently played distinct song ids. Extra ids let the app skip tracks
-/// Apple Music cannot resolve and merge library and catalog copies.
+/// Most recent qualifying play per song, with its album when recorded. Extra
+/// ids let the app skip unresolvable tracks and merge library/catalog copies.
 pub async fn get_recent_song_plays(
     db: &impl ConnectionTrait,
     user_id: Uuid,
-) -> Result<Vec<(String, DateTime<Utc>)>, CadenzaError> {
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+) -> Result<Vec<RecentSongPlay>, CadenzaError> {
+    use sea_orm::FromQueryResult;
 
-    use crate::db::entity::listening_events::{Column, Entity};
+    // A new start or counted play delimits a separate listen. A missing
+    // terminal event (for example after closing the app) leaves a play valid.
+    Ok(RecentSongPlay::find_by_statement(crate::db::stmt(
+        "with latest as (
+             select distinct on (play.song_id) play.song_id,
+                    play.occurred_at as played_at,
+                    nullif(btrim(play.payload->>'album_id'), '') as album_id
+             from listening_events play
+             left join lateral (
+                 select event_type, payload->>'position_ms' as position_ms
+                 from listening_events next
+                 where next.user_id = play.user_id and next.song_id = play.song_id
+                   and next.session_id = play.session_id
+                   and (next.occurred_at, next.event_id) > (play.occurred_at, play.event_id)
+                   and next.event_type in ('play_start', 'play_counted', 'play_complete', 'skip')
+                 order by next.occurred_at, next.event_id
+                 limit 1
+             ) boundary on true
+             where play.user_id = $1 and play.event_type = 'play_counted'
+               and play.song_id is not null
+               and (play.payload->>'source_kind' is distinct from 'live_session' or exists (
+                   select 1 from live_sessions session
+                   where session.host_id = play.user_id
+                     and session.session_id = case
+                         when play.payload->>'source_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                         then (play.payload->>'source_id')::uuid end
+               ))
+               and not coalesce(boundary.event_type = 'skip' and case
+                   when boundary.position_ms ~ '^-?[0-9]{1,18}$'
+                   then boundary.position_ms::bigint < 10000 end, false)
+             order by play.song_id, play.occurred_at desc, play.event_id desc
+         )
+         select song_id, played_at, album_id from latest
+         order by played_at desc, song_id
+         limit 25",
+        vec![user_id.into()],
+    ))
+    .all(db)
+    .await?)
+}
 
-    Ok(Entity::find()
-        .select_only()
-        .column(Column::SongId)
-        .column_as(Column::OccurredAt.max(), "played_at")
-        .filter(Column::UserId.eq(user_id))
-        .filter(Column::EventType.eq("play_counted"))
-        .filter(Column::SongId.is_not_null())
-        .group_by(Column::SongId)
-        .order_by_desc(Column::OccurredAt.max())
-        .order_by_asc(Column::SongId)
-        .limit(25)
-        .into_tuple::<(String, DateTime<Utc>)>()
-        .all(db)
-        .await?)
+#[derive(sea_orm::FromQueryResult)]
+pub struct RecentSongPlay {
+    pub song_id: String,
+    pub played_at: DateTime<Utc>,
+    pub album_id: Option<String>,
 }
 
 /// A `where` fragment restricting rows to one user and a window, plus the values

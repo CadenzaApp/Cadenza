@@ -516,22 +516,18 @@ async fn get_source_playback_handler(
     )))
 }
 
-/// Latest counted play for up to 25 distinct songs, newest first.
+/// Latest qualifying counted play for up to 25 distinct songs, newest first.
 ///
 /// ```json
-/// [{"song_id":"123456789","played_at":"2026-09-07T20:00:00Z"}]
+/// [{"song_id":"123456789","played_at":"2026-09-07T20:00:00Z","album_id":"123456780"}]
 /// ```
 async fn get_recent_song_plays_handler(
     State(db): State<DatabaseConnection>,
     Claims { claims, .. }: Claims<SupabaseClaims>,
 ) -> Result<Json<Vec<RecentSongPlay>>, CadenzaError> {
-    Ok(Json(
-        analytics::get_recent_song_plays(&db, claims.user_id)
-            .await?
-            .into_iter()
-            .map(|(song_id, played_at)| RecentSongPlay { song_id, played_at })
-            .collect(),
-    ))
+    Ok(Json(vec_into(
+        analytics::get_recent_song_plays(&db, claims.user_id).await?,
+    )))
 }
 
 /// How many rows a ranking returns: the caller's `limit`, or 20, bounded so one
