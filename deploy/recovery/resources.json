@@ -13,9 +13,9 @@
   "backend_security_group": "sg-070f29b06229a834b",
   "launch_template": {
     "LaunchTemplateId": "lt-0369d766012c4ef99",
-    "Version": "25"
+    "Version": "26"
   },
-  "bootstrap_sha256": "e910249467ff0b288c1bd3dd55ea7d586192109d151c7a9c0a0bcd6ac89613ca",
+  "bootstrap_sha256": "5af9366221c475b75b52511a9291fe69a57a551052cf9be66c567bb5bc9260c9",
   "health_path": "/health/ready",
   "health_interval_seconds": 5,
   "health_timeout_seconds": 4,
@@ -25,10 +25,10 @@
   "notifications_topic": "arn:aws:sns:us-west-1:175220118767:cadenza-demo-instance-events",
   "vpc_origin_id": "vo_4e2OiDgjFp7B3aZsG2PDY9",
   "cutover_complete": true,
-  "active_release_manifest": "deploy/releases/git-f589c547e994-20261207190835.json",
+  "active_release_manifest": "deploy/releases/git-d02345627568-20261207191950.json",
   "runtime_verification": "deploy/recovery/verification.release.json",
   "viewer_access": "public",
-  "backend_image": "175220118767.dkr.ecr.us-west-1.amazonaws.com/cadenza-backend@sha256:12618d50ef1909e82b222cd7de01768a5d98758ec270510d245f09cc33066f63",
+  "backend_image": "175220118767.dkr.ecr.us-west-1.amazonaws.com/cadenza-backend@sha256:e0067024083cb0f59408390e68e690a214e5ca0e521b4961b5ecbeb8501d486b",
   "model_revision": "57c266a740f537b4dc058e1b0cda161fd15afa75",
   "monitoring": {
     "grafana_host_port": 3300,
