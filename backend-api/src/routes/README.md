@@ -470,7 +470,7 @@ api as JSON should have a type here rather than serializing an entity model dire
 - `tags.rs::get_songs_with_user_tag_handler` exists but is not routed anywhere. Dead code. The
   same data comes back from `GET /tags?tag_id=N`.
 - `GET /tags/suggest` uses `requested_tag_count` as a **required** query param, not optional, so
-  a request without it is a 422. The service clamps it to at most 20.
+  a request without it is a 422. The service clamps it to at most 21.
 - Anything that reaches the tag generator can come back 429 `TagGenerationRateLimited` when
   OpenAI turns the request away: `GET /tags/suggest`, and the two default tag reads that generate
   on a miss. Nothing retries for the caller, so the client has to.
@@ -541,8 +541,9 @@ api as JSON should have a type here rather than serializing an entity model dire
   use it for playback recency. The name and song id come from that same play. Albums and artists
   are limited to the twelve most recent of each.
 - `GET /analytics/recent-song-plays` returns up to 25 distinct songs as
-  `[{song_id, played_at}]`, newest counted play first. Library resolves them in Apple Music
-  and merges aliases.
+  `[{song_id, played_at, album_id}]`, newest qualifying counted play first. `album_id` is
+  null when the play did not record it. It skips guest live-session plays and listens with
+  a matching skip before 10 seconds. Library resolves songs in Apple Music and merges aliases.
 - `GET /saved-queries?available_only=true` keeps saved queries whose referenced tags still
   exist and can be used with the query's saved settings.
 - Payload numbers must be whole and fit in an `i64`. The aggregates cast the stored text straight

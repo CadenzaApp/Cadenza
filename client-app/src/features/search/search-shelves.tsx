@@ -152,6 +152,8 @@ type Tile = {
     playedAt: number;
     artworkUrl?: string;
     artworkUrls?: readonly string[];
+    favoriteCollection?: { kind: "album" | "playlist"; id: string };
+    isFavorite?: boolean;
     href: Href;
     round?: boolean;
 };
@@ -175,6 +177,8 @@ function TileShelf({
                     <ShelfTile
                         width={width}
                         round={tile.round}
+                        favoriteCollection={tile.favoriteCollection}
+                        isFavorite={tile.isFavorite}
                         recencyLabel={
                             recency && playbackSubtitle(tile.playedAt, recency)
                         }
@@ -238,6 +242,7 @@ export function RecentArtistsShelf({ recency, onOpenAll }: ShelfProps) {
         <View>
             <ShelfHeading title="Recent Artists" onPress={onOpenAll} />
             <TileShelf
+                recency={recency}
                 tiles={recent.map((play) => {
                     const artist = artists.find(
                         (item) =>
@@ -280,6 +285,10 @@ export function RecentAlbumsShelf({ recency, onOpenAll }: ShelfProps) {
         const title = album?.title ?? play.name ?? "Album";
         return {
             key: play.id,
+            favoriteCollection: {
+                kind: "album",
+                id: album?.catalogId ?? play.id,
+            },
             title,
             playedAt: Date.parse(play.played_at),
             artworkUrl: album?.artworkUrl,
@@ -310,6 +319,7 @@ export function QueriesShelf({ onOpenAll, recency }: ShelfProps) {
                     key: String(saved.saved_query_id),
                     title: saved.name,
                     artworkUrls: saved.artwork_urls,
+                    isFavorite: saved.favorite,
                     playedAt: Math.max(
                         plays.get(savedQuerySourceKey(saved)) ?? 0,
                         plays.get(savedQuerySourceKey(saved, true)) ?? 0,
@@ -375,6 +385,10 @@ export function PlaylistsShelf({ onOpenAll, recency }: ShelfProps) {
                   return {
                       key: `library:${href.params.id}`,
                       title: playlist.title,
+                      favoriteCollection: {
+                          kind: "playlist",
+                          id: playlist.libraryId ?? href.params.id,
+                      },
                       artworkUrl: href.params.artworkUrl,
                       playedAt: Math.max(
                           ...trackIdentityKeys(playlist).map(

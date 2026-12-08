@@ -5,7 +5,6 @@ import { StyleSheet, View } from "react-native";
 import Animated, {
     cancelAnimation,
     Easing,
-    runOnJS,
     useAnimatedStyle,
     useSharedValue,
     withRepeat,
@@ -13,19 +12,19 @@ import Animated, {
 } from "react-native-reanimated";
 
 const SWEEP_MS = 1700;
-const SWEEPS = 2;
 /** The band's width as a fraction of the row's. */
 const BAND = 0.4;
 /** How far the band leans off vertical. */
 const TILT_DEG = 20;
 
 /**
- * A soft, slightly tilted band of light swept across a row a couple of times,
- * to point it out.
- * Lays over the row without taking touches, and calls `onDone` once it has
- * finished so the caller can drop it for good.
+ * A repeating band of light that points out a row without taking touches.
  */
-export function MusicListRowShimmer({ onDone }: { onDone: () => void }) {
+export function MusicListRowShimmer({
+    reduceMotion,
+}: {
+    reduceMotion: boolean;
+}) {
     const { dark } = useTheme();
     const [size, setSize] = useState({ width: 0, height: 0 });
     const { width, height } = size;
@@ -33,22 +32,19 @@ export function MusicListRowShimmer({ onDone }: { onDone: () => void }) {
     const band = width * BAND;
 
     useEffect(() => {
-        if (width === 0) return;
+        if (reduceMotion || width === 0) return;
+        progress.set(0);
         progress.set(
             withRepeat(
                 withTiming(1, {
                     duration: SWEEP_MS,
                     easing: Easing.inOut(Easing.quad),
                 }),
-                SWEEPS,
-                false,
-                (finished) => {
-                    if (finished) runOnJS(onDone)();
-                },
+                -1,
             ),
         );
         return () => cancelAnimation(progress);
-    }, [onDone, progress, width]);
+    }, [progress, reduceMotion, width]);
 
     // tilted, the band reaches past its own width at the top and bottom, so
     // it starts and ends that much further out to clear the row
@@ -60,6 +56,15 @@ export function MusicListRowShimmer({ onDone }: { onDone: () => void }) {
         ],
     }));
     const light = dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.06)";
+
+    if (reduceMotion) {
+        return (
+            <View
+                pointerEvents="none"
+                className="absolute inset-0 bg-black/5 dark:bg-white/10"
+            />
+        );
+    }
 
     return (
         <View

@@ -45,9 +45,10 @@ the Search stack, so back returns to the shelves.
   shelves show up to twelve tiles, with the heading opening the full Library category.
   Saved query history uses the saved id. Older plays are matched by name, query tree, and
   suggested-tag setting.
-- The artist and album rows use the same playback read in most recent order. Albums show elapsed
-  time and artists show names. Recent Queries requests only saved queries with available tag
-  references.
+- The artist and album rows use the same playback read in most recent order. All recency shelves
+  share the Library's blurred artwork badge. Favorited albums, Apple Music playlists, and saved
+  queries show an accent-colored star beside the time. Recent Queries requests only saved
+  queries with available tag references.
 
 Focused hides its nested stack header with `navigation.setOptions({ headerShown: false })`,
 suppresses the native tab bar and compact player with `useSuppressBottomBars`, and pays the top

@@ -20,6 +20,7 @@ export type QuerySettings = {
     showUndoRedo: boolean;
     showAdvancedTags: boolean;
     showMetadataTags: boolean;
+    showActivityTags: boolean;
 };
 
 export const DEFAULT_QUERY_SETTINGS: QuerySettings = {
@@ -29,6 +30,7 @@ export const DEFAULT_QUERY_SETTINGS: QuerySettings = {
     showUndoRedo: true,
     showAdvancedTags: true,
     showMetadataTags: false,
+    showActivityTags: false,
 };
 
 async function loadQuerySettings(): Promise<QuerySettings> {

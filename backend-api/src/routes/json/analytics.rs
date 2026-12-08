@@ -10,8 +10,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::db::analytics::{
-    CellTag, EntityPlays, HeatmapCell, LastSourcePlay, SongReplays, TagListening, TagPlays,
-    TagShares, TrendPoint,
+    CellTag, EntityPlays, HeatmapCell, LastSourcePlay, RecentSongPlay as DbRecentSongPlay,
+    SongReplays, TagListening, TagPlays, TagShares, TrendPoint,
 };
 use crate::routes::json::tag::TagType;
 use crate::services::analytics::metrics::MetricUnit;
@@ -20,6 +20,17 @@ use crate::services::analytics::metrics::MetricUnit;
 pub struct RecentSongPlay {
     pub song_id: String,
     pub played_at: DateTime<Utc>,
+    pub album_id: Option<String>,
+}
+
+impl From<DbRecentSongPlay> for RecentSongPlay {
+    fn from(play: DbRecentSongPlay) -> Self {
+        Self {
+            song_id: play.song_id,
+            played_at: play.played_at,
+            album_id: play.album_id,
+        }
+    }
 }
 
 #[derive(Serialize)]

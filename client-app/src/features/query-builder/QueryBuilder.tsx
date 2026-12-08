@@ -71,6 +71,7 @@ type Props = {
     showVennDiagrams: boolean;
     showAdvancedTags: boolean;
     showMetadataTags: boolean;
+    activityTags: readonly Tag[];
     tags: Tag[];
     tagMetadata?: Readonly<Record<number, TagMetadata>>;
     conditions: QueryCondition[];
@@ -93,6 +94,7 @@ export function QueryBuilder({
     showVennDiagrams,
     showAdvancedTags,
     showMetadataTags,
+    activityTags,
     tags,
     tagMetadata,
     conditions,
@@ -449,6 +451,7 @@ export function QueryBuilder({
                             includeSuggestedTags={includeSuggestedTags}
                             showAdvancedTags={showAdvancedTags}
                             showMetadataTags={showMetadataTags}
+                            activityTags={activityTags}
                             pendingTag={pendingTag}
                             onTagTap={selectPaletteTag}
                             usedTagIds={usedTagIds}

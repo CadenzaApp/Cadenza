@@ -10,10 +10,14 @@ import { PlaybackRecencyArtwork } from "@/components/custom/playback-recency-bad
 import { Skeleton } from "@/components/ui/skeleton";
 import { RemoteArtwork } from "@/components/ui/remote-artwork";
 import { Text } from "@/components/ui/text";
+import { useAlbumRouteForTrack } from "@/lib/album-route";
+import {
+    useCollectionFavoriteStatus,
+    useSongFavoriteStatus,
+} from "@/lib/musickit-hooks";
 import { useScreenOverlayInsets } from "@/lib/screen-overlay";
 import { useScreenScroll } from "@/lib/screen-scroll";
 import { ScreenScrollMarker } from "@/lib/screen-scroll-marker";
-import { usePlaybackCommands } from "@/lib/playback";
 import { formatPlaybackAgo } from "@/lib/play-source";
 import {
     useRecentListening,
@@ -31,7 +35,6 @@ export function RecentlyListenedGrid({ header }: { header?: ReactNode }) {
     const { items, now, isLoading, error } = useRecentListening();
     const { listBottomInset } = useScreenOverlayInsets();
     const scroll = useScreenScroll<FlatList<RecentListeningItem>>();
-    const { togglePlayback } = usePlaybackCommands();
 
     return (
         <ScreenScrollMarker>
@@ -44,15 +47,7 @@ export function RecentlyListenedGrid({ header }: { header?: ReactNode }) {
                     item.kind === "song" ? `song:${item.track.id}` : item.key
                 }
                 renderItem={({ item }) => (
-                    <RecentlyListenedTile
-                        item={item}
-                        now={now}
-                        onPress={
-                            item.kind === "song"
-                                ? () => void togglePlayback(item.track)
-                                : undefined
-                        }
-                    />
+                    <RecentlyListenedTile item={item} now={now} />
                 )}
                 columnWrapperStyle={{
                     paddingHorizontal: 24,
@@ -105,14 +100,29 @@ function TileSkeletons() {
 function RecentlyListenedTile({
     item,
     now,
-    onPress,
 }: {
     item: RecentListeningItem;
     now: number;
-    onPress?: () => void;
 }) {
     const { colors } = useTheme();
     const isSong = item.kind === "song";
+    const { albumRoute, albumRouteLoading } = useAlbumRouteForTrack(
+        isSong ? item.track : null,
+        isSong ? item.albumId : undefined,
+    );
+    const href = isSong ? (albumRouteLoading ? null : albumRoute) : item.href;
+    const { favoriteStatus: songFavorite } = useSongFavoriteStatus(
+        isSong ? (item.track.catalogId ?? item.track.id) : undefined,
+    );
+    const { favoriteStatus: collectionFavorite } = useCollectionFavoriteStatus(
+        item.kind === "playlist" ? "playlist" : "album",
+        item.kind === "album" || item.kind === "playlist"
+            ? item.collectionId
+            : undefined,
+    );
+    const isFavorite = isSong
+        ? songFavorite?.isFavorite
+        : (collectionFavorite?.isFavorite ?? item.isFavorite);
     const title = isSong ? item.track.title : item.title;
     const subtitle = isSong
         ? (item.track.artistName ?? "Song")
@@ -124,21 +134,27 @@ function RecentlyListenedTile({
 
     return (
         <ZoomTile
-            href={isSong ? null : item.href}
+            href={href}
+            disabled={!href}
             accessibilityRole="button"
             accessibilityLabel={[
-                isSong ? `Play ${title}` : `Open ${title}`,
+                !href
+                    ? title
+                    : isSong
+                      ? `Open album for ${title}`
+                      : `Open ${title}`,
                 recencyLabel,
+                isFavorite ? "Favorited" : undefined,
             ]
                 .filter(Boolean)
                 .join(", ")}
-            onPress={onPress}
             className="mb-5 w-[48%] active:opacity-80"
             artwork={
                 <PlaybackRecencyArtwork
                     collapsable={false}
                     className="aspect-square w-full"
                     label={recencyLabel}
+                    isFavorite={isFavorite}
                     corners="lg"
                 >
                     <RemoteArtwork

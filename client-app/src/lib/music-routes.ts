@@ -19,7 +19,7 @@ type CollectionRoute = {
         artworkColor?: string;
         artworkUrl?: string;
         artworkUrlLarge?: string;
-        /** A song on it to point out once it scrolls into view. */
+        /** A song on it to jump to and highlight. */
         highlight?: string;
         /** The collection to show instead when `id` will not load. */
         fallbackId?: string;
@@ -28,13 +28,23 @@ type CollectionRoute = {
 
 /** The songs inside one album or playlist. */
 export function collectionRoute(collection: MusicItem): CollectionRoute {
+    const libraryId = collection.libraryId;
+    const catalogAlbumId =
+        collection.resourceKind === "album"
+            ? (collection.catalogId ??
+              (isLibraryId(collection.id) ? undefined : collection.id))
+            : undefined;
     return {
-        // Collections are addressed by their library id; the plain id is the
-        // catalog one when Apple knows of a catalog equivalent.
+        // Catalog albums include every track. A playlist still uses its
+        // library id, and an unavailable catalog album can use its library copy.
         pathname: "/collection/[kind]/[id]",
         params: {
             kind: collection.resourceKind,
-            id: collection.libraryId ?? collection.id,
+            id: catalogAlbumId ?? libraryId ?? collection.id,
+            fallbackId:
+                catalogAlbumId && libraryId !== catalogAlbumId
+                    ? libraryId
+                    : undefined,
             title: collection.title,
             artistName: collection.artistName,
             artworkColor: collection.artworkColor,

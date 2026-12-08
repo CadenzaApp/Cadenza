@@ -99,20 +99,22 @@ string.
 
 `TagGenerationService` is a newtype over `Arc<Box<dyn TagGenerator>>`, so it is `Clone` and lives
 in `AppState`. It does two things on top of the trait: clamps `requested_tag_count` to
-`DEFAULT_REQUESTED_TAG_COUNT` (7) when `None` and `MAX_REQUESTED_TAG_COUNT` (20) as a ceiling,
+`DEFAULT_REQUESTED_TAG_COUNT` (7) when `None` and `MAX_REQUESTED_TAG_COUNT` (21) as a ceiling,
 and converts the generator's error into a `CadenzaError`.
 
 Input is a list of song descriptions, output is a list of tag lists in the same order. It is
 batch-shaped even though the only caller today (`GET /tags/suggest`) passes exactly one song and
 takes `result[0]`.
 
-`OpenAiTagGenerator` posts to the OpenAI responses api (`gpt-4o-mini`, 60 second timeout) with a
+`OpenAiTagGenerator` posts to the OpenAI Responses API (`gpt-6-luna` with reasoning effort
+`none` and a 60-second HTTP timeout) with a
 schema-constrained system prompt, then parses a
 `{"tags": [{"song": "...", "tags": [{"name": "...", "color": "#rrggbb"}]}]}` payload. Each entry
 echoes its song's description back, which is how tags are matched to songs rather than by
 position. It short circuits on an empty input list or a zero tag count, rejects combined
 descriptions over `MAX_COMBINED_SONG_DESC_LENGTH` (2000 bytes), truncates any over-long tag list
-from the model, and runs every tag through `normalize_tag_name` before returning. It ignores the
+from the model, keeping the most relevant tags first as requested by the prompt, and runs every
+tag through `normalize_tag_name` before returning. It ignores the
 model's color and randomly chooses an accessible RGB palette color instead. The curated palette is
 sorted by hue, followed by brown and gray, and every color has at least 4.5:1 contrast against its
 preferred black or white foreground. Repeated names in one response share their first generated
@@ -525,6 +527,8 @@ append each call and its output, and repeat until the model answers with text. I
   and what each holds, so "everything in my library" (In My Library is true), "my most played"
   (My Plays), and "never played" (First Played is empty) can be queried. A query needs at least
   one filter, so "all my songs" has to go through In My Library.
+- The prompt receives the phone's current timestamp and time zone. It uses these to turn
+  rolling windows into Last Played filters with an RFC 3339 cutoff.
 - `run_query` returns `card_shows`, how many the song card lists, and the prompt has the model
   say when `total` is more than that, or "at least" when `capped`.
 - `run_query` takes an optional `sort`, a `QuerySort` (a metadata key or a tag, activity tags
@@ -540,7 +544,8 @@ append each call and its output, and repeat until the model answers with text. I
   characters, so a wrong answer can be traced to what the model asked for.
 - The tags in the prompt are JSON, and the prompt says tool output is data, so a song title or
   tag name cannot pass as an instruction.
-- The model is `ASSISTANT_MODEL` in `model.rs`, separate from tag generation's. Change it there.
+- The assistant uses `gpt-6-luna` at `low` reasoning effort. Its tool loop carries encrypted
+  reasoning alongside tool calls and results while an answer is in progress.
 - Only the last 30 messages are sent, each cut to 4000 characters.
 
 ## Realtime

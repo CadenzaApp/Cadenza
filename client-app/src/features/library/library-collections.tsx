@@ -1,5 +1,6 @@
 import type { MusicItem } from "@apple-musickit";
-import { useCallback, type ReactNode } from "react";
+import { useIsFocused } from "expo-router/react-navigation";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { CollectionList } from "@/components/custom/collection-list";
@@ -51,6 +52,7 @@ export function LibraryCollections({
     above?: ReactNode;
 }) {
     const search = useLibraryListSearch();
+    const focused = useIsFocused();
     const searching = search.term !== null;
     const all = useCollections(kind);
     const results = useLibraryCollectionSearchPages(
@@ -69,7 +71,31 @@ export function LibraryCollections({
               error: all.error,
           };
 
-    const shown = list.items;
+    const { hasNextPage, isLoadingNextPage, loadNextPage, error } = list;
+    // Apple pages albums alphabetically, so a favorite may be on any page.
+    useEffect(() => {
+        if (
+            kind === "album" &&
+            focused &&
+            hasNextPage &&
+            !isLoadingNextPage &&
+            !error
+        ) {
+            void loadNextPage();
+        }
+    }, [kind, focused, hasNextPage, isLoadingNextPage, loadNextPage, error]);
+
+    const shown = useMemo(
+        () =>
+            kind === "album"
+                ? [...list.items].sort(
+                      (a, b) =>
+                          Number(Boolean(b.isFavorite)) -
+                          Number(Boolean(a.isFavorite)),
+                  )
+                : list.items,
+        [kind, list.items],
+    );
     const resolveQueue = useCallback(async (): Promise<MusicItem[]> => {
         const songs = await mapInOrder(
             shown,
@@ -92,7 +118,7 @@ export function LibraryCollections({
                     collections={shown}
                     isLoading={list.isLoading}
                     isLoadingNextPage={list.isLoadingNextPage}
-                    hasNextPage={list.hasNextPage}
+                    hasNextPage={kind === "playlist" && hasNextPage}
                     onLoadNextPage={() => void list.loadNextPage()}
                     emptyLabel={
                         searching ? COPY[kind].noMatch : COPY[kind].empty

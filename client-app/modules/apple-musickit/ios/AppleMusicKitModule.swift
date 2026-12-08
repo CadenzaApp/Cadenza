@@ -153,11 +153,15 @@ public class AppleMusicKitModule: Module {
         guard isLibraryIdentifier(id) else { return id }
 
         let encodedID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let response = try await makeAPIRequest(path: "/v1/me/library/\(resourceKind)/\(encodedID)")
+        let include = resourceKind == "albums" ? "?include=catalog" : ""
+        let response = try await makeAPIRequest(path: "/v1/me/library/\(resourceKind)/\(encodedID)\(include)")
         let resource = (response["data"] as? [[String: Any]])?.first
         let attributes = resource?["attributes"] as? [String: Any]
         let playParams = attributes?["playParams"] as? [String: Any]
-        guard let catalogID = playParams?["catalogId"] as? String else {
+        let relationships = resource?["relationships"] as? [String: Any]
+        let catalog = relationships?["catalog"] as? [String: Any]
+        let catalogItems = catalog?["data"] as? [[String: Any]]
+        guard let catalogID = (playParams?["catalogId"] ?? catalogItems?.first?["id"]) as? String else {
             throw MusicKitException(
                 name: "ERR_CATALOG_ID_UNAVAILABLE",
                 reason: "No catalog ID is available for library \(resourceKind) \(id).")
@@ -374,7 +378,12 @@ public class AppleMusicKitModule: Module {
         }
 
         let resourceID = item["id"] as? String ?? ""
+        let relationships = item["relationships"] as? [String: Any]
+        let catalog = relationships?["catalog"] as? [String: Any]
+        let catalogItems = catalog?["data"] as? [[String: Any]]
+        let catalogAttributes = catalogItems?.first?["attributes"] as? [String: Any]
         let catalogID = (playParams["catalogId"] ?? playParams["globalId"]) as? String
+            ?? (resourceKind == "album" ? catalogItems?.first?["id"] as? String : nil)
         let playableID = catalogID ?? resourceID
         var result: [String: Any] = [
             "id": playableID,
@@ -391,6 +400,9 @@ public class AppleMusicKitModule: Module {
             result["catalogId"] = catalogID
         } else if source == "catalog" {
             result["catalogId"] = resourceID
+        }
+        if let isFavorite = (attributes["inFavorites"] ?? catalogAttributes?["inFavorites"]) as? Bool {
+            result["isFavorite"] = isFavorite
         }
         if let artistName = attributes["artistName"] as? String {
             result["artistName"] = artistName
@@ -429,10 +441,6 @@ public class AppleMusicKitModule: Module {
             }
         }
 
-        let relationships = item["relationships"] as? [String: Any]
-        let catalog = relationships?["catalog"] as? [String: Any]
-        let catalogItems = catalog?["data"] as? [[String: Any]]
-        let catalogAttributes = catalogItems?.first?["attributes"] as? [String: Any]
         if let releaseDate = (attributes["releaseDate"] ?? catalogAttributes?["releaseDate"]) as? String,
            let date = Self.releaseDateFormatter.date(from: releaseDate)
         {
@@ -1408,7 +1416,7 @@ public class AppleMusicKitModule: Module {
         AsyncFunction("getLibraryAlbums") {
             (options: PageOptions) async throws -> [String: Any] in
             let response = try await self.makeAPIRequest(
-                path: "/v1/me/library/albums?include=catalog&\(self.pageQuery(options))")
+                path: "/v1/me/library/albums?include=catalog&extend=inFavorites&\(self.pageQuery(options))")
             return self.collectionResult(response)
         }
 
@@ -1421,7 +1429,9 @@ public class AppleMusicKitModule: Module {
                     name: "ERR_INVALID_KIND", reason: "Unknown collection kind: \(kind)")
             }
             let encodedTerm = self.queryValue(term)
-            let include = kind == "album" ? "&include[library-albums]=catalog" : ""
+            let include = kind == "album"
+                ? "&include[library-albums]=catalog&extend[library-albums]=inFavorites"
+                : ""
             let response = try await self.makeAPIRequest(
                 path: "/v1/me/library/search?term=\(encodedTerm)&types=\(type)"
                     + include + "&\(self.pageQuery(options))")

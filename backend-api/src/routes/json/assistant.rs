@@ -56,8 +56,8 @@ pub struct Resume {
 /// unchanged with the tool's output, so the server keeps nothing in between.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Continuation {
-    /// This answer's tool calls and their outputs so far, as Responses API
-    /// input items, ending with the phone tool's call.
+    /// This answer's tool calls, outputs, and encrypted reasoning so far, as
+    /// Responses API input items, ending with the pending tool call.
     pub items: Vec<Value>,
     /// The status rows so far.
     pub steps: Vec<AssistantStep>,

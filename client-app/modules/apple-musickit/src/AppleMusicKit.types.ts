@@ -81,6 +81,8 @@ export interface MusicItem {
     catalogId?: string;
     /** Apple Music library identifier, when one is available. */
     libraryId?: string;
+    /** The connected user's favorite status, when supplied by Apple Music. */
+    isFavorite?: boolean;
     /** Identifier sent to the native playback queue when it differs from `id`. */
     playbackId?: string;
     /** Display title for the item. */

@@ -55,6 +55,7 @@ export function TagPalette({
     includeSuggestedTags,
     showAdvancedTags,
     showMetadataTags,
+    activityTags,
     usedTagIds,
     pendingTag,
     onTagTap,
@@ -67,6 +68,7 @@ export function TagPalette({
     includeSuggestedTags: boolean;
     showAdvancedTags: boolean;
     showMetadataTags: boolean;
+    activityTags: readonly Tag[];
     usedTagIds: ReadonlySet<number>;
     pendingTag: { tag: Tag; suggested: boolean } | null;
     onTagTap: (tag: Tag, suggested: boolean) => void;
@@ -113,12 +115,12 @@ export function TagPalette({
         const needle = search.trim().toLocaleLowerCase();
         return [
             {
-                key: "basic",
+                title: null,
                 tags: filtered.filter((tag) => tag.type === "basic"),
                 suggested: false,
             },
             {
-                key: "suggested",
+                title: "Suggested Tags",
                 tags: includeSuggestedTags
                     ? (defaultTags ?? []).filter((tag) =>
                           tag.name.toLocaleLowerCase().includes(needle),
@@ -127,19 +129,26 @@ export function TagPalette({
                 suggested: true,
             },
             {
-                key: "advanced",
+                title: "Advanced Tags",
                 tags: showAdvancedTags
                     ? filtered.filter((tag) => tag.type !== "basic")
                     : [],
                 suggested: false,
             },
             {
-                key: "metadata",
+                title: "Metadata Tags",
                 tags: showMetadataTags
                     ? METADATA_PALETTE_TAGS.filter((tag) =>
                           tag.name.toLocaleLowerCase().includes(needle),
                       )
                     : [],
+                suggested: false,
+            },
+            {
+                title: "Activity Tags",
+                tags: activityTags.filter((tag) =>
+                    tag.name.toLocaleLowerCase().includes(needle),
+                ),
                 suggested: false,
             },
         ].filter((section) => section.tags.length > 0);
@@ -150,6 +159,7 @@ export function TagPalette({
         defaultTags,
         showAdvancedTags,
         showMetadataTags,
+        activityTags,
     ]);
     const reducedMotion = useReducedMotion();
     // A drag already moved the visible height there, so this only animates
@@ -324,8 +334,10 @@ export function TagPalette({
                                                 : includeSuggestedTags &&
                                                     defaultTagsErr
                                                   ? "Suggested tags could not be loaded."
-                                                  : tags.length
-                                                    ? showAdvancedTags
+                                                  : tags.length ||
+                                                      activityTags.length
+                                                    ? showAdvancedTags ||
+                                                      activityTags.length
                                                         ? "No tags match your search."
                                                         : "No basic tags match. Advanced tags are hidden in query settings."
                                                     : "Create tags in Library to start, or enable suggested tags in settings."}
@@ -464,7 +476,11 @@ const PaletteSections = memo(function PaletteSections({
     usedTagIds,
     onTagTap,
 }: {
-    sections: { key: string; tags: readonly Tag[]; suggested: boolean }[];
+    sections: {
+        title: string | null;
+        tags: readonly Tag[];
+        suggested: boolean;
+    }[];
     tagMetadata?: Readonly<Record<number, TagMetadata>>;
     usedTagIds: ReadonlySet<number>;
     onTagTap: (tag: Tag, suggested: boolean) => void;
@@ -472,15 +488,14 @@ const PaletteSections = memo(function PaletteSections({
     return (
         <View className="shrink-0 gap-2.5">
             {sections.map((section) => (
-                <View key={section.key} className="shrink-0 gap-2.5">
-                    {section.key !== "basic" ? (
+                <View
+                    key={section.title ?? "basic"}
+                    className="shrink-0 gap-2.5"
+                >
+                    {section.title ? (
                         <View className="shrink-0 flex-row items-center gap-2">
                             <Text className="text-[10px] font-bold text-muted-foreground">
-                                {section.key === "suggested"
-                                    ? "Suggested Tags"
-                                    : section.key === "advanced"
-                                      ? "Advanced Tags"
-                                      : "Metadata Tags"}
+                                {section.title}
                             </Text>
                             <View className="h-px flex-1 bg-muted-foreground opacity-50" />
                         </View>
